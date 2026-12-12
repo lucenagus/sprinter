@@ -186,7 +186,7 @@ function barbs(seed) {
 /** A pencil line filling its box (sized by CSS): the bridge between two sprints. */
 export function Line({ seed = 0, cls = '', style }) {
   return html`<svg class=${`line ${cls}`} style=${style} aria-hidden="true">
-    <g filter=${ink(seed)}><${Stroke} seed=${seed} amp=${0.5} /></g>
+    <${Stroke} seed=${seed} amp=${0.5} />
   </svg>`;
 }
 
@@ -197,9 +197,7 @@ export function Line({ seed = 0, cls = '', style }) {
  */
 export function Tail({ seed = 0, start = false, head = false }) {
   return html`<svg class=${`tail ${start ? 'first' : ''} ${head ? 'head' : ''}`} aria-hidden="true">
-    <g filter=${ink(seed)}>
-      <${Stroke} seed=${seed} amp=${1.6} />
-      ${head && html`<svg x="100%" y="6" overflow="visible"><path d=${barbs(seed)} /></svg>`}
-    </g>
+    <${Stroke} seed=${seed} amp=${1.6} />
+    ${head && html`<svg x="100%" y="6" overflow="visible"><path d=${barbs(seed)} /></svg>`}
   </svg>`;
 }
