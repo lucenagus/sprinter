@@ -190,7 +190,10 @@ export function slots(i, s = state) {
         hidden: row >= count, blocked: i === cur && full };
     }
     const st = t.done === i ? 'done' : t.gaveUp === i ? 'abandoned' : i < cur ? 'missed' : 'open';
-    return { row, task: t, state: st, fromPrevious: i > t.start, toNext: i < (closedSprint(t) ?? cur) };
+    const end = closedSprint(t) ?? cur;
+    // The carry arrow ends (arrowhead) in the last sprint before the task's own icon.
+    const head = st === 'missed' && i + 1 === end;
+    return { row, sprint: i, task: t, state: st, fromPrevious: i > t.start, toNext: i < end && !head, head };
   });
 }
 
@@ -283,8 +286,9 @@ export function stats(s = state) {
 
 const uid = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
-const newTask = (emoji, title, row, start) => ({
-  id: uid(), emoji, title, row, start,
+/** icon: { drawing } (path data, see draw.js), or { emoji } for older tasks. */
+const newTask = ({ drawing = null, emoji = null }, title, row, start) => ({
+  id: uid(), drawing, emoji, title, row, start,
   createdAt: now().toISOString(), done: null, doneAt: null, gaveUp: null,
 });
 
@@ -292,15 +296,23 @@ export function completeOnboarding(cadence, count, drafts) {
   commit({
     ...empty(),
     config: { eras: [{ from: 0, start: toKey(sprintStart(new Date(), cadence)), cadence, slots: count }] },
-    tasks: drafts.slice(0, count).map((d, row) => newTask(d.emoji, d.title, row, 0)),
+    tasks: drafts.slice(0, count).map((d, row) => newTask(d, d.title, row, 0)),
   });
 }
 
-export function addTask(emoji, title) {
+export function addTask(drawing, title) {
   const cur = currentSprint();
   const free = slots(cur).find((x) => !x.task && !x.hidden && !x.blocked);
   if (!free) return;
-  commit({ ...state, tasks: [...state.tasks, newTask(emoji, title, free.row, cur)] });
+  commit({ ...state, tasks: [...state.tasks, newTask({ drawing }, title, free.row, cur)] });
+}
+
+/** Rename and/or redraw a task (its state and history stay as they are). */
+export function editTask(id, { title, drawing }) {
+  commit({
+    ...state,
+    tasks: state.tasks.map((t) => (t.id === id ? { ...t, title, drawing, emoji: drawing ? null : t.emoji } : t)),
+  });
 }
 
 /** Marks an open task as done, or undoes a check made in the current sprint. */
@@ -384,29 +396,29 @@ export function seedDemo() {
   if (!isDemo) return;
   const anchor = addSprints(sprintStart(new Date(), 'weekly'), -5, 'weekly');
   const at = (n) => addSprints(anchor, n, 'weekly').toISOString();
-  const t = (emoji, title, row, start, done = null, gaveUp = null) =>
-    ({ ...newTask(emoji, title, row, start), done, gaveUp, doneAt: done === null ? null : at(done) });
+  const t = (drawing, title, row, start, done = null, gaveUp = null) =>
+    ({ ...newTask({ drawing }, title, row, start), done, gaveUp, doneAt: done === null ? null : at(done) });
   commit({
     ...empty(),
     config: { eras: [{ from: 0, start: toKey(anchor), cadence: 'weekly', slots: 5 }] },
     tasks: [
-      t('🏃', 'Run 10k', 0, 0, 1),
-      t('📖', 'Read 2 chapters', 0, 2, 2),
-      t('💻', 'Portfolio update', 0, 3),
-      t('📚', 'Finish Dune', 1, 0, 3),
-      t('🧘', 'Meditate daily', 1, 4, 4),
-      t('🎸', 'Learn a new song', 1, 5),
-      t('🎨', 'Termoli poster', 2, 0, 0),
-      t('☕️', 'Coffee with Rafa', 2, 1, 1),
-      t('🎬', 'Edit motion reel', 2, 2, 3),
-      t('🛒', 'Big grocery run', 2, 4, 4),
-      t('🍳', 'Cook a new recipe', 2, 5, 5),
-      t('🧾', 'Pay taxes', 3, 0, null, 2),
-      t('🦷', 'Book the dentist', 3, 3, 3),
-      t('✍️', 'Write a blog post', 3, 4, 5),
-      t('🗣️', 'Italian lesson', 4, 0, 3),
-      t('📞', 'Call grandma', 4, 4, 4),
-      t('🌱', 'Repot the plants', 4, 5),
+      t('M15 72L19 44Q30 50 40 44L48 56Q70 58 85 66L85 76L15 76Z M28 50L33 46 M33 54L38 50', 'Run 10k', 0, 0, 1),
+      t('M50 30Q35 22 15 25L15 75Q35 72 50 80Q65 72 85 75L85 25Q65 22 50 30L50 80', 'Read 2 chapters', 0, 2, 2),
+      t('M25 28L75 28L75 64L25 64Z M14 75L86 75', 'Portfolio update', 0, 3),
+      t('M30 18L70 18L70 82L30 82Z M40 18L40 82 M48 34L62 34', 'Finish Dune', 1, 0, 3),
+      t('M42 22a8 8 0 1 0 16 0a8 8 0 1 0 -16 0 M50 32L50 56 M28 44L50 38L72 44 M22 72Q50 54 78 72', 'Meditate daily', 1, 4, 4),
+      t('M30 72a10 8 0 1 0 20 0a10 8 0 1 0 -20 0 M50 72L50 22L76 16L76 58 M56 58a10 8 0 1 0 20 0a10 8 0 1 0 -20 0', 'Learn a new song', 1, 5),
+      t('M25 15L75 15L75 85L25 85Z M30 72L44 52L54 63L62 55L70 72 M54 32a5 5 0 1 0 10 0a5 5 0 1 0 -10 0', 'Termoli poster', 2, 0, 0),
+      t('M24 42L70 42L65 80L30 80Z M70 50Q86 50 80 63Q76 69 67 67 M40 32Q34 24 42 15 M54 32Q48 24 56 15', 'Coffee with Rafa', 2, 1, 1),
+      t('M20 46L80 46L80 80L20 80Z M20 46L74 28L79 41 M34 42L39 31 M51 36L56 26', 'Edit motion reel', 2, 2, 3),
+      t('M14 24L26 24L36 64L74 64L82 37L30 37 M38 78a4 4 0 1 0 8 0a4 4 0 1 0 -8 0 M64 78a4 4 0 1 0 8 0a4 4 0 1 0 -8 0', 'Big grocery run', 2, 4, 4),
+      t('M18 50a22 22 0 1 0 44 0a22 22 0 1 0 -44 0 M62 50L88 50 M34 50a6 6 0 1 0 12 0a6 6 0 1 0 -12 0', 'Cook a new recipe', 2, 5, 5),
+      t('M28 15L72 15L72 85L64 79L57 85L50 79L43 85L36 79L28 85Z M38 32L62 32 M38 45L62 45 M38 58L54 58', 'Pay taxes', 3, 0, null, 2),
+      t('M30 25Q50 15 70 25Q78 40 70 55L64 82Q58 86 55 70L50 60L45 70Q42 86 36 82L30 55Q22 40 30 25', 'Book the dentist', 3, 3, 3),
+      t('M24 76L29 60L68 21L79 32L40 71Z M60 29L71 40 M18 86L82 86', 'Write a blog post', 3, 4, 5),
+      t('M18 24L82 24L82 62L46 62L30 78L32 62L18 62Z M32 38L68 38 M32 49L56 49', 'Italian lesson', 4, 0, 3),
+      t('M30 18L42 18L48 34L40 42Q48 58 58 60L66 52L82 58L82 70Q80 82 68 82Q26 76 18 32Q18 20 30 18Z', 'Call grandma', 4, 4, 4),
+      t('M30 60L70 60L65 86L35 86Z M50 60L50 34 M50 46Q34 46 31 30Q47 30 50 46 M50 40Q63 38 69 22Q54 22 50 40', 'Repot the plants', 4, 5),
     ],
   });
 }

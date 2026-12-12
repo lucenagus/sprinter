@@ -1,13 +1,13 @@
 import { html, render, useState, useEffect, useLayoutEffect, useRef, useReducer } from './vendor/preact-htm.js';
 import * as S from './store.js';
-import { suggest, normalize } from './emoji.js';
+import { Glyph, DrawPad, Tail, Line, SketchDefs } from './draw.js';
 import { PHOSPHOR } from './icons.js';
 
 // ================= Platform helpers =================
 
 const params = new URLSearchParams(location.search);
 const DEV_URL = params.has('dev');
-// Demo mode (Options → Demo mode, or ?demo): sample sprints in their own storage.
+// Demo mode (open the app with ?demo; Options → Exit demo leaves): sample sprints in their own storage.
 if (params.has('demo') && !S.isDemo) S.setDemo(true);
 else {
   if (S.isDemo && (params.has('demo') || !S.getState().config)) S.seedDemo();
@@ -87,13 +87,13 @@ function Ico({ n, cls = '' }) {
 // ================= Task circle =================
 
 /** A slot: a task (open / done / abandoned / missed), an empty "+" slot, or an empty past slot. */
-function TaskCircle({ emoji, state, addable, size, surface }) {
-  const cls = ['circle', state || '', !emoji && addable ? 'addable' : '', !emoji && !addable ? 'empty' : ''].join(' ');
+function TaskCircle({ task, state, addable, size, surface }) {
+  const cls = ['circle', state || '', !task && addable ? 'addable' : '', !task && !addable ? 'empty' : ''].join(' ');
   return html`<span class=${cls} style=${surface ? { '--s': `${size}px`, '--surface': surface } : { '--s': `${size}px` }}>
     ${state === 'missed'
       ? html`<${Ico} n="arrowBold" />`
-      : emoji
-        ? html`<span class="emoji" key=${emoji}>${emoji}</span>`
+      : task
+        ? html`<${Glyph} task=${task} />`
         : addable ? html`<${Ico} n="plusBold" />` : null}
     ${state === 'done' && html`<span class="badge"><${Ico} n="check" /></span>`}
     ${state === 'abandoned' && html`<span class="badge skull"><${Ico} n="skull" /></span>`}
@@ -147,114 +147,39 @@ function SheetHead({ label, onClose }) {
   </div>`;
 }
 
-// ================= Emoji picker =================
-// Every emoji (≈1,900), searchable in English or Portuguese. The list loads the
-// first time the picker opens. Typing an emoji from the system emoji keyboard
-// into the search field picks it straight away, so nothing is out of reach.
-
-let EMOJI_ALL = null;
-const loadEmoji = () => (EMOJI_ALL
-  ? Promise.resolve(EMOJI_ALL)
-  : import('./emoji-data.js').then(({ EMOJI_GROUPS }) => (EMOJI_ALL = EMOJI_GROUPS.map(([name, text]) => ({
-    name,
-    items: text.split('\n').map((line) => {
-      const i = line.indexOf(' ');
-      return { e: line.slice(0, i), words: ` ${line.slice(i + 1)}` };
-    }),
-  })))));
-
-const GRAPHEMES = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
-const IS_EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}|⃣/u;
-/** The last emoji typed into a string, if any (keeps skin tones, flags and ZWJ sequences whole). */
-function lastEmoji(s) {
-  if (!s || !IS_EMOJI.test(s)) return null;
-  const parts = GRAPHEMES ? [...GRAPHEMES.segment(s)].map((g) => g.segment) : [...s];
-  return parts.filter((g) => IS_EMOJI.test(g)).at(-1) || null;
-}
-
-function EmojiPicker({ current, suggested, onPick }) {
-  const [q, setQ] = useState('');
-  const [all, setAll] = useState(EMOJI_ALL);
-  useEffect(() => { if (!all) loadEmoji().then(setAll); }, []);
-
-  const onInput = (e) => {
-    const v = e.currentTarget.value;
-    const typed = lastEmoji(v);
-    if (typed) { onPick(typed); return; }
-    setQ(v);
-  };
-
-  const keep = (e) => e.preventDefault(); // tapping an emoji shouldn't close the keyboard
-  const chip = (e) => html`<button key=${e} class=${`chip ${e === current ? 'on' : ''}`}
-    onMouseDown=${keep} onClick=${() => onPick(e)}>${e}</button>`;
-
-  const words = normalize(q).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  let body;
-  if (!all) {
-    body = html`<p class="picker-empty mono s9 ash">Loading…</p>`;
-  } else if (words.length) {
-    const hits = [];
-    for (const g of all) for (const it of g.items) if (words.every((w) => it.words.includes(` ${w}`))) hits.push(it.e);
-    body = hits.length
-      ? html`<div class="picker-grid">${hits.slice(0, 240).map(chip)}</div>`
-      : html`<p class="picker-empty mono s9 ash">Nothing for “${q.trim()}”. Try the emoji keyboard.</p>`;
-  } else {
-    body = [
-      html`<section key="sug"><span class="picker-label mono s9 ash">Suggested</span><div class="picker-grid">${suggested.map(chip)}</div></section>`,
-      ...all.map((g) => html`<section key=${g.name} class="picker-group">
-        <span class="picker-label mono s9 ash">${g.name}</span>
-        <div class="picker-grid">${g.items.map((it) => chip(it.e))}</div>
-      </section>`),
-    ];
-  }
-
-  return html`<div class="picker">
-    <label class="picker-search">
-      <${Ico} n="search" />
-      <input type="search" placeholder="Search, or type any emoji" value=${q} autocomplete="off"
-        autocorrect="off" spellcheck="false" enterkeyhint="search" onInput=${onInput} />
-    </label>
-    <div class="picker-scroll">${body}</div>
-  </div>`;
-}
-
-/** Write a task (emoji suggested while typing), then confirm the commitment. */
-function AddTaskSheet({ heading = 'New task', onCommit, onClose }) {
-  const [title, setTitle] = useState('');
-  const [picked, setPicked] = useState(null);
-  const [picking, setPicking] = useState(false);
+/**
+ * Write a task and draw its icon, then confirm the commitment. With `initial`
+ * it edits an existing task instead (rename / redraw, no confirm step).
+ */
+function AddTaskSheet({ heading = '', initial = null, onCommit, onClose }) {
+  const editing = !!initial;
+  const [title, setTitle] = useState(initial?.title ?? '');
+  const [drawing, setDrawing] = useState(initial?.drawing ?? '');
   const [confirming, setConfirming] = useState(false);
   const input = useRef();
 
-  const suggestions = suggest(title);
-  const emoji = picked ?? suggestions[0];
   const trimmed = title.trim();
+  const ready = !!trimmed && !!drawing;
 
-  useEffect(() => { if (!confirming) input.current?.focus({ preventScroll: true }); }, [confirming]);
+  useEffect(() => { if (!confirming && !editing) input.current?.focus({ preventScroll: true }); }, [confirming]);
 
-  const choose = (e) => { setPicked(e); setPicking(false); input.current?.focus({ preventScroll: true }); };
+  const commit = () => { haptic(); onCommit(drawing, trimmed); onClose(); };
   const next = () => {
-    if (!trimmed) return;
+    if (!ready) return;
     input.current?.blur();
-    setPicking(false);
-    setConfirming(true);
+    if (editing) commit(); else setConfirming(true);
   };
   const edit = () => { primeKeyboard(); setConfirming(false); };
-  const commit = () => { haptic(); onCommit(emoji, trimmed); onClose(); };
-  const keepFocus = (e) => e.preventDefault(); // tapping an emoji shouldn't close the keyboard
-
-  const chip = (e) => html`<button key=${e} class=${`chip ${e === emoji ? 'on' : ''}`}
-    onMouseDown=${keepFocus} onClick=${() => choose(e)}>${e}</button>`;
 
   if (confirming) {
     return html`
       <${SheetHead} label="Commit to this?" onClose=${onClose} />
       <div class="stack swap" key="confirm">
         <div class="big-row">
-          <${TaskCircle} emoji=${emoji} state="open" size=${60} surface="var(--paper)" />
+          <${TaskCircle} task=${{ drawing }} state="open" size=${60} surface="var(--paper)" />
           <span class="big-title">${trimmed}</span>
         </div>
-        <p class="quiet">Once registered, a task can't be edited or deleted. You can only complete it — or give it up.</p>
+        <p class="quiet">Once registered, a task can't be deleted. You can rename or redraw it, but in the end you either complete it — or give it up.</p>
         <div class="btn-row">
           <button class="pill outline" onClick=${edit}>Edit</button>
           <button class="pill" onClick=${commit}>Commit</button>
@@ -265,27 +190,13 @@ function AddTaskSheet({ heading = 'New task', onCommit, onClose }) {
   return html`
     <${SheetHead} label=${heading} onClose=${onClose} />
     <div class="stack swap" key="write">
-      <div class="write-row">
-        <button class="emoji-pick" aria-label="Choose emoji"
-          onClick=${() => { input.current?.blur(); setPicking((p) => !p); }}>
-          <${TaskCircle} emoji=${emoji} state="open" size=${60} surface="var(--paper)" />
-          <span class="hint"><${Ico} n=${picking ? 'x' : 'plus'} /></span>
-        </button>
-        <input ref=${input} class="title-input" placeholder="What will you do?" value=${title}
-          maxlength="32" enterkeyhint="next" autocomplete="off"
-          onInput=${(e) => setTitle(e.currentTarget.value)}
-          onFocus=${() => setPicking(false)}
-          onKeyDown=${(e) => { if (e.key === 'Enter') next(); }} />
-      </div>
-      ${picking
-        ? html`<${EmojiPicker} current=${emoji} suggested=${suggestions} onPick=${choose} />`
-        : html`<div>
-            <span class="mono s9 ash">Suggested · tap the circle for every emoji</span>
-            <div class="chips">${suggestions.map(chip)}</div>
-          </div>`}
-      <div class="foot">
-        <span class="mono s10 ash">${title.length}/32</span>
-        <button class="pill" disabled=${!trimmed} onClick=${next}>Add task</button>
+      <input ref=${input} class="title-input" placeholder="What will you do?" value=${title}
+        maxlength="32" enterkeyhint=${drawing ? 'next' : 'done'} autocomplete="off"
+        onInput=${(e) => setTitle(e.currentTarget.value)}
+        onKeyDown=${(e) => { if (e.key === 'Enter') { if (ready) next(); else input.current?.blur(); } }} />
+      <${DrawPad} value=${drawing} onChange=${setDrawing} />
+      <div class="foot center">
+        <button class="pill" disabled=${!ready} onClick=${next}>${editing ? 'Save' : 'Add task'}</button>
       </div>
     </div>`;
 }
@@ -294,7 +205,7 @@ function AddTaskSheet({ heading = 'New task', onCommit, onClose }) {
  * Black popup next to a task in the current sprint (long-press the circle, or "•••").
  * Open task: mark as done or give up (with a confirm step). Done task: undo.
  */
-function ActionPopup({ pop, onClose }) {
+function ActionPopup({ pop, onClose, onEdit }) {
   const { task, rect, closing } = pop;
   const [confirm, setConfirm] = useState(!!pop.confirm);
   const [pos, setPos] = useState(null);
@@ -315,6 +226,7 @@ function ActionPopup({ pop, onClose }) {
   }, [confirm]);
 
   const act = (fn) => () => { haptic(); fn(); onClose(); };
+  const editItem = html`<button class="pop-item" role="menuitem" onClick=${() => { haptic(); onClose(); onEdit(task); }}><${Ico} n="pencil" /><span>Edit</span></button>`;
   const done = task.done !== null;
 
   return html`<div class=${`pop-layer ${closing ? 'closing' : ''}`}>
@@ -322,7 +234,7 @@ function ActionPopup({ pop, onClose }) {
     <div ref=${box} class=${`pop ${pos ? 'placed' : ''}`} role="menu"
       style=${pos ? { top: `${pos.top}px`, left: `${pos.left}px`, transformOrigin: pos.origin } : { visibility: 'hidden' }}>
       <div class="pop-head">
-        <span class="pop-emoji">${task.emoji}</span>
+        <span class="pop-glyph"><${Glyph} task=${task} /></span>
         <span class="pop-title">${task.title}</span>
       </div>
       ${confirm
@@ -336,10 +248,12 @@ function ActionPopup({ pop, onClose }) {
         : done
           ? html`<div class="swap" key="done">
               <button class="pop-item" role="menuitem" onClick=${act(() => S.toggleDone(task.id))}><${Ico} n="undo" /><span>Undo done</span></button>
+              ${editItem}
             </div>`
           : html`<div class="swap" key="open">
               <button class="pop-item" role="menuitem" onClick=${act(() => S.toggleDone(task.id))}><${Ico} n="checkCircle" /><span>Mark as done</span></button>
               <button class="pop-item" role="menuitem" onClick=${() => { haptic(); setConfirm(true); }}><${Ico} n="skullLine" /><span>Give up</span></button>
+              ${editItem}
             </div>`}
     </div>
   </div>`;
@@ -420,7 +334,7 @@ function OptionsSheet({ dev, onClose }) {
       </div>
       ${opt('export', 'Export backup', exportBackup, last ? S.ago(last) : 'Never')}
       ${opt('import', 'Import backup', () => file.current.click())}
-      ${opt('sparkle', 'Demo mode', () => { haptic(); S.setDemo(!S.isDemo); }, S.isDemo ? 'On' : 'Off')}
+      ${S.isDemo && opt('sparkle', 'Exit demo', () => { haptic(); S.setDemo(false); })}
       ${opt('reset', S.isDemo ? 'Reset demo' : 'Reset everything', () => (S.isDemo ? (haptic(), S.seedDemo(), onClose()) : setView('reset')))}
       ${dev && html`<span class="mono s9 ash opts-label">Developer</span>`}
       ${dev && opt('forward', 'Simulate next sprint', () => { haptic(); S.advanceSprint(); onClose(); })}
@@ -502,7 +416,7 @@ function Stats({ onBack, onClose }) {
       ${st.longest && html`<div>
         <span class="mono s9 ash">Carried the longest</span>
         <div class="big-row longest">
-          <${TaskCircle} emoji=${st.longest.task.emoji} state="open" size=${44} surface="var(--paper)" />
+          <${TaskCircle} task=${st.longest.task} state="open" size=${44} surface="var(--paper)" />
           <span class="t">${st.longest.task.title}</span>
           <span class="mono s9 ash">${st.longest.span} sprints</span>
         </div>
@@ -527,14 +441,14 @@ function Stats({ onBack, onClose }) {
 function barMetrics(width, height, rows) {
   const barH = Math.max(240, height - 12 - 16 - 34); // track padding, marker under the bar
   const pad = 6;          // gap between cards = gap between sprints
-  const cardW = 64;       // card width in wideview (and the emoji column when open)
+  const cardW = 64;       // card width in wideview (and the icon column when open)
   const cardH = (barH - pad * (rows - 1)) / rows;
   const cardR = Math.min(20, cardH / 2);
   return {
     pad, cardW, cardH, cardR, gap: pad, barH,
     barR: cardR,
     collapsedW: cardW,
-    expandedW: width - 48,
+    expandedW: width - 32,  // lines up with the header (16px each side)
   };
 }
 
@@ -574,7 +488,7 @@ function Row({ slot, isCurrent, expanded, m, onAdd, onToggle, onMenu }) {
   }
 
   // Current-sprint tasks: long-press the card for actions (in both views).
-  // A plain tap toggles done in sprintview; in wideview it falls through to the bar.
+  // A plain tap opens the same menu in sprintview; in wideview it falls through to the bar.
   const holdable = isCurrent && !!task && (state === 'open' || state === 'done');
   const tappable = holdable && expanded;
   const clear = () => clearTimeout(hold.current.timer);
@@ -595,33 +509,20 @@ function Row({ slot, isCurrent, expanded, m, onAdd, onToggle, onMenu }) {
   } : {};
   const click = (e) => {
     if (hold.current.fired) { hold.current.fired = false; e.stopPropagation(); return; }
-    if (tappable) { e.stopPropagation(); onToggle(task); }
+    if (tappable) { e.stopPropagation(); onMenu(task, e.currentTarget); }
   };
 
   return html`<div class=${`card ${task ? state : 'empty'} ${holdable ? 'hold' : ''} ${fx.current}`} style=${style}
       role=${tappable ? 'button' : undefined} tabindex=${tappable ? 0 : -1}
       aria-label=${task ? `${task.title}: ${state}` : 'Empty slot'}
       onClick=${click} ...${press}>
-    ${state === 'done' && !isCurrent && html`<span class="card-mark"><${Ico} n="checkCircleFill" /></span>`}
-    ${state === 'abandoned' && html`<span class="card-mark"><${Ico} n="skull" /></span>`}
-    ${(fx.current === 'fx-done' || fx.current === 'fx-gaveup') && html`<span class="card-burst" aria-hidden="true">
-      <${Ico} n=${fx.current === 'fx-done' ? 'checkCircleFill' : 'skull'} />
+    ${state === 'missed' && html`<${Tail} seed=${slot.row * 31 + slot.sprint * 7} start=${!slot.fromPrevious} head=${slot.head} />`}
+    ${state !== 'missed' && html`<span class="card-icon" style=${{ width: `${m.cardW}px` }}>
+      ${task && html`<${Glyph} task=${task} />`}
     </span>`}
-    <span class="card-icon" style=${{ width: `${m.cardW}px` }}>
-      ${state === 'missed'
-        ? html`<${Ico} n="arrowBold" />`
-        : task && html`<span class="emoji" key=${task.emoji}>${task.emoji}</span>`}
-    </span>
-    <span class="detail">
-      <span class=${`title ${task ? state : 'empty'}`}>${task ? task.title : ''}</span>
-      ${task && isCurrent && state === 'open'
-        && html`<span class="acts">
-          <button class="act" aria-label="Mark as done" onClick=${stop(() => onToggle(task))}><${Ico} n="checkLine" /></button>
-          <button class="act" aria-label="Give up" onClick=${stop((e) => onMenu(task, e.currentTarget, true))}><${Ico} n="skullLine" /></button>
-        </span>`}
-      ${task && isCurrent && state === 'done'
-        && html`<button class="act pop-in" aria-label="Undo done" onClick=${stop(() => onToggle(task))}><${Ico} n="undo" /></button>`}
-    </span>
+    ${state !== 'missed' && html`<span class="detail">
+      <span class=${`title ${task ? state : 'empty'}`}><span class="tt">${task ? task.title : ''}</span></span>
+    </span>`}
   </div>`;
 }
 
@@ -634,30 +535,31 @@ function SprintBar({ index, s, isCurrent, expanded, focused, m, onTap, onAdd, on
       class=${`bar ${isCurrent ? 'current' : ''} ${expanded ? 'expanded' : ''} ${focused ? 'focus' : 'dim'}`}
       style=${{ width: `${width}px` }} onClick=${onTap}>
     <div class="bar-body" style=${{ height: `${m.barH}px`, borderRadius: `${m.barR}px` }}>
-      ${slots.filter((x) => x.fromPrevious).map((x) => html`<i key=${`in${x.row}`} class="link"
-        style=${{ top: `${cy(x.row)}px`, width: '2px' }} />`)}
-      ${slots.filter((x) => x.toNext).map((x) => html`<i key=${`out${x.row}`} class="link out"
-        style=${{ top: `${cy(x.row)}px`, right: `${-m.gap - 8}px`, width: `${m.gap + 16}px` }} />`)}
+      ${slots.filter((x) => x.toNext).map((x) => html`<${Line} key=${`out${x.row}`} cls="link" seed=${x.row * 31 + x.sprint * 7 + 3}
+        style=${{ top: `${cy(x.row)}px`, right: `${-m.gap}px`, width: `${m.gap}px` }} />`)}
       <div class="rows" style=${{ gap: `${m.pad}px` }}>
         ${slots.map((x) => html`<${Row} key=${x.row} slot=${x} isCurrent=${isCurrent} expanded=${expanded}
           m=${m} onAdd=${onAdd} onToggle=${onToggle} onMenu=${onMenu} />`)}
       </div>
     </div>
     <div class="bar-label">
-      <span class=${`tag mono s10 ${focused ? 'on' : isCurrent ? 'now' : ''}`}>${S.shortLabel(index, s)}</span>
+      <span class=${`tag ${focused ? 'on' : isCurrent ? 'now' : ''}`}>${S.shortLabel(index, s)}</span>
     </div>
   </div>`;
 }
 
 /** Countdown to the next sprint, sitting right after the current one. */
-function NextSprint({ s, cur, m }) {
+function NextSprint({ s, cur, m, width }) {
   const days = S.daysUntil(S.interval(cur, s).end, s);
-  return html`<div class="next" style=${{ width: `${m.collapsedW}px` }} aria-label=${`Next sprint in ${days} days`}>
-    <div class="next-body" style=${{ height: `${m.barH}px`, borderRadius: `${m.barR}px` }}>
+  const noun = S.eraAt(cur + 1, s).cadence === 'weekly' ? 'week' : 'month';
+  // Fills the room right of the current sprint, so the text sits centered in it.
+  return html`<div class="next" style=${{ width: `${width}px` }} aria-label=${`Next ${noun} in ${days} days`}>
+    <div class="next-body" style=${{ height: `${m.barH}px` }}>
+      <span class="next-word">next</span>
+      <span class="next-word">${noun}:</span>
       <span class="next-num">${days}</span>
-      <span class="mono s9 ash">${days === 1 ? 'Day' : 'Days'}</span>
+      <span class="next-word">${days === 1 ? 'day' : 'days'}</span>
     </div>
-    <div class="bar-label"><span class="tag mono s10">${S.shortLabel(cur + 1, s)}</span></div>
   </div>`;
 }
 
@@ -723,6 +625,16 @@ function Timeline({ s }) {
     });
     return best;
   }
+
+  // The dotted paper moves with the strip, like drawing on one long page.
+  useEffect(() => {
+    const el = scroller.current;
+    const body = document.body.style;
+    const move = () => { body.backgroundPositionX = `${10 - el.scrollLeft}px`; };
+    move();
+    el.addEventListener('scroll', move, { passive: true });
+    return () => { el.removeEventListener('scroll', move); body.backgroundPositionX = ''; };
+  }, []);
 
   // Wideview: the emphasis follows the finger. Sprintview: once the strip
   // settles on another sprint, that one opens and the previous one closes.
@@ -811,7 +723,6 @@ function Timeline({ s }) {
           <${Ico} n="left" />
         </button>
         <div class="head-center" key=${`${f}-${mode}`}>
-          <span class="mono s10">${S.longLabel(f, s)}</span>
           <span class="head-title">${S.rangeTitle(fRange)}</span>
           <span class="head-status mono s10 ash">
             ${f !== cur && html`<${Ico} n="lock" />`}
@@ -824,19 +735,23 @@ function Timeline({ s }) {
       </div>
     </header>
     <div class="scroller" ref=${scroller} onScroll=${onScroll}>
-      ${m && html`<div class="track" style=${{ gap: `${m.gap}px`, paddingLeft: `${side}px`, paddingRight: `${side}px` }}>
+      ${m && html`<div class="track" style=${{ gap: `${m.gap}px`, paddingLeft: `${side}px` }}>
         ${Array.from({ length: count }, (_, i) => html`<${SprintBar} key=${i} index=${i} s=${s}
           isCurrent=${i === cur} expanded=${sprint} focused=${i === focus} m=${m}
           onTap=${() => tapBar(i)} onAdd=${addTask} onToggle=${toggleDone} onMenu=${menu} />`)}
-        <${NextSprint} s=${s} cur=${cur} m=${m} />
+        <${NextSprint} s=${s} cur=${cur} m=${m} width=${Math.max(m.collapsedW, side - m.gap)} />
       </div>`}
     </div>
     <${Sheet} open=${!!sheet} onClose=${close}>
       ${sheet && (sheet.type === 'add'
-        ? html`<${AddTaskSheet} key=${sheet.key} onCommit=${(e, t) => S.addTask(e, t)} onClose=${close} />`
-        : html`<${OptionsSheet} key=${sheet.key} dev=${dev} onClose=${close} />`)}
+        ? html`<${AddTaskSheet} key=${sheet.key} onCommit=${(d, t) => S.addTask(d, t)} onClose=${close} />`
+        : sheet.type === 'edit'
+          ? html`<${AddTaskSheet} key=${sheet.key} initial=${sheet.task}
+              onCommit=${(d, t) => S.editTask(sheet.task.id, { drawing: d, title: t })} onClose=${close} />`
+          : html`<${OptionsSheet} key=${sheet.key} dev=${dev} onClose=${close} />`)}
     <//>
-    ${pop && html`<${ActionPopup} key=${pop.key} pop=${pop} onClose=${closePop} />`}`;
+    ${pop && html`<${ActionPopup} key=${pop.key} pop=${pop} onClose=${closePop}
+      onEdit=${(task) => open({ type: 'edit', task })} />`}`;
 }
 
 /**
@@ -884,7 +799,7 @@ const REEL = (() => {
       const x = rnd();
       const len = Math.min(cols - c, x < 0.5 ? 1 : x < 0.82 ? 2 : 3);
       const end = rnd() < 0.72 ? 'done' : 'abandoned';
-      for (let k = 0; k < len; k++) grid[c + k][r] = { state: k === len - 1 ? end : 'missed', linked: k > 0 };
+      for (let k = 0; k < len; k++) grid[c + k][r] = { state: k === len - 1 ? end : 'missed', linked: k > 0 && k < len - 1, head: k === len - 2 };
       c += len;
     }
   }
@@ -896,10 +811,10 @@ function WelcomeReel() {
     <div class="reel-track">
       ${[...REEL, ...REEL].map((col, i) => html`<div class="reel-col" key=${i}>
         ${col.map((t, r) => html`<div class=${`card ${t.state}`} key=${r}>
-          ${t.linked && html`<i class="reel-link" />`}
-          <span class="card-icon">${t.state === 'missed'
-            ? html`<${Ico} n="arrowBold" />`
-            : html`<${Ico} n=${t.state === 'done' ? 'checkCircleFill' : 'skull'} />`}</span>
+          ${t.linked && html`<${Line} cls="reel-link" seed=${r * 31 + i * 7 + 3} />`}
+          ${t.state === 'missed'
+            ? html`<${Tail} seed=${r * 31 + i * 7} start=${!t.linked} head=${t.head} />`
+            : html`<span class="card-icon"><${Ico} n=${t.state === 'done' ? 'checkCircleFill' : 'skull'} /></span>`}
         </div>`)}
       </div>`)}
     </div>
@@ -973,7 +888,7 @@ function Onboarding() {
           const d = drafts[i];
           return d
             ? html`<div class="draft filled" key=${d.id}>
-                <${TaskCircle} emoji=${d.emoji} state="open" size=${44} surface="var(--paper)" />
+                <${TaskCircle} task=${d} state="open" size=${44} surface="var(--paper)" />
                 <span class="t">${d.title}</span>
                 <span class="mono s10 ash">${pad(i + 1)}</span>
               </div>`
@@ -1003,7 +918,7 @@ function Onboarding() {
     <div class="step" key=${step}>${[welcome, cadenceStep, countStep, firstTasks][step]()}</div>
     <${Sheet} open=${!!adding} onClose=${() => setAdding(null)}>
       ${adding && html`<${AddTaskSheet} key=${adding.key} heading=${adding.heading}
-        onCommit=${(emoji, title) => setDrafts((d) => [...d, { id: `${Date.now()}`, emoji, title }])}
+        onCommit=${(drawing, title) => setDrafts((d) => [...d, { id: `${Date.now()}`, drawing, title }])}
         onClose=${() => setAdding(null)} />`}
     <//>`;
 }
@@ -1035,7 +950,8 @@ function App() {
     return () => mq.removeEventListener('change', S.refresh);
   }, []);
 
-  return html`<div class="screen" key=${s.config ? 'timeline' : 'onboarding'}>
+  return html`<${SketchDefs} />
+  <div class="screen" key=${s.config ? 'timeline' : 'onboarding'}>
     ${s.config ? html`<${Timeline} s=${s} />` : html`<${Onboarding} />`}
   </div>`;
 }
