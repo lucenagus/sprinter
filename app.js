@@ -581,7 +581,7 @@ function Timeline({ s }) {
 
   useLayoutEffect(() => {
     const el = scroller.current;
-    const measure = () => setBox({ w: el.clientWidth, h: el.clientHeight });
+    const measure = () => setBox({ w: el.clientWidth, h: el.clientHeight - parseFloat(getComputedStyle(el).paddingTop) });
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
@@ -626,17 +626,8 @@ function Timeline({ s }) {
     return best;
   }
 
-  // The dotted paper moves with the strip, like drawing on one long page.
-  // It's a fixed layer shifted with a transform (no repaint), once per frame.
   const frame = useRef(0);
-  const movePaper = () => {
-    const paper = document.querySelector('.paper');
-    if (paper) paper.style.transform = `translate3d(${-(scroller.current.scrollLeft % 20)}px, 0, 0)`;
-  };
-  useEffect(() => {
-    movePaper();
-    return () => { cancelAnimationFrame(frame.current); const p = document.querySelector('.paper'); if (p) p.style.transform = ''; };
-  }, []);
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
 
   // Wideview: the emphasis follows the finger. Sprintview: once the strip
   // settles on another sprint, that one opens and the previous one closes.
@@ -644,7 +635,6 @@ function Timeline({ s }) {
     if (!frame.current) {
       frame.current = requestAnimationFrame(() => {
         frame.current = 0;
-        movePaper();
         if (animating.current || modeRef.current !== 'wide' || !m) return;
         // Every bar is the same width here, so the middle one is plain arithmetic (no layout reads).
         const el = scroller.current;
@@ -960,7 +950,6 @@ function App() {
   }, []);
 
   return html`<${SketchDefs} />
-  <div class="paper" aria-hidden="true" />
   <div class="screen" key=${s.config ? 'timeline' : 'onboarding'}>
     ${s.config ? html`<${Timeline} s=${s} />` : html`<${Onboarding} />`}
   </div>`;
