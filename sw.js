@@ -1,6 +1,6 @@
 // Offline support. Network first, so a new version shows up as soon as the
 // phone is online; the cache answers when it isn't.
-const CACHE = 'sprinter-v94';
+const CACHE = 'sprinter-v95';
 const ASSETS = [
   './', './index.html', './styles.css', './app.js', './store.js', './draw.js', './icons.js', './logo.svg',
   './vendor/preact-htm.js', './manifest.webmanifest',

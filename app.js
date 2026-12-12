@@ -245,6 +245,8 @@ function ActionPopup({ pop, onClose, onEdit }) {
               <button class="pop-pill" onClick=${act(() => S.giveUp(task.id))}>Give up</button>
             </div>
           </div>`
+        : pop.editOnly
+          ? html`<div class="swap" key="edit">${editItem}</div>`
         : done
           ? html`<div class="swap" key="done">
               <button class="pop-item" role="menuitem" onClick=${act(() => S.toggleDone(task.id))}><${Ico} n="undo" /><span>Undo done</span></button>
@@ -489,7 +491,9 @@ function Row({ slot, isCurrent, expanded, m, onAdd, onToggle, onMenu }) {
 
   // Current-sprint tasks: long-press the card for actions (in both views).
   // A plain tap opens the same menu in sprintview; in wideview it falls through to the bar.
-  const holdable = isCurrent && !!task && (state === 'open' || state === 'done');
+  // Past sprints' done and given-up tasks open a menu with Edit only.
+  const editOnly = !isCurrent || state === 'abandoned';
+  const holdable = !!task && (state === 'done' || state === 'abandoned' || (isCurrent && state === 'open'));
   const tappable = holdable && expanded;
   const clear = () => clearTimeout(hold.current.timer);
   const press = holdable ? {
@@ -498,7 +502,7 @@ function Row({ slot, isCurrent, expanded, m, onAdd, onToggle, onMenu }) {
       const el = e.currentTarget;
       hold.current = {
         x: e.clientX, y: e.clientY, fired: false,
-        timer: setTimeout(() => { hold.current.fired = true; onMenu(task, el); }, 450),
+        timer: setTimeout(() => { hold.current.fired = true; onMenu(task, el, false, editOnly); }, 450),
       };
     },
     onPointerMove: (e) => { if (Math.hypot(e.clientX - hold.current.x, e.clientY - hold.current.y) > 8) clear(); },
@@ -509,7 +513,7 @@ function Row({ slot, isCurrent, expanded, m, onAdd, onToggle, onMenu }) {
   } : {};
   const click = (e) => {
     if (hold.current.fired) { hold.current.fired = false; e.stopPropagation(); return; }
-    if (tappable) { e.stopPropagation(); onMenu(task, e.currentTarget); }
+    if (tappable) { e.stopPropagation(); onMenu(task, e.currentTarget, false, editOnly); }
   };
 
   return html`<div class=${`card ${task ? state : 'empty'} ${holdable ? 'hold' : ''} ${fx.current}`} style=${style}
@@ -692,7 +696,7 @@ function Timeline({ s }) {
   const close = () => setSheet(null);
   const addTask = () => { haptic(); primeKeyboard(); open({ type: 'add' }); };
   const toggleDone = (task) => { haptic(); S.toggleDone(task.id); };
-  const menu = (task, el, confirm = false) => { haptic(); setPop({ task, confirm, rect: el.getBoundingClientRect(), key: Date.now() }); };
+  const menu = (task, el, confirm = false, editOnly = false) => { haptic(); setPop({ task, confirm, editOnly, rect: el.getBoundingClientRect(), key: Date.now() }); };
   const closePop = () => {
     setPop((p) => (p && !p.closing ? { ...p, closing: true } : p));
     setTimeout(() => setPop((p) => (p?.closing ? null : p)), 160);
