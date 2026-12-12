@@ -138,8 +138,7 @@ html, body { height: 100%; background: var(--page); color: var(--ink); overflow:
 /* Dotted sketchbook paper: painted on the strip's scroller (see .scroller), so it
    scrolls natively with the weeks, on the compositor, with no JavaScript. */
 :root { --dots: radial-gradient(circle, var(--dot) 1px, transparent 1.3px); }
-/* Dots off for now (testing scroll speed on phones). */
-/* body { background-image: var(--dots); background-size: 20px 20px; background-position: 10px 10px; } */
+body { background-image: var(--dots); background-size: 20px 20px; background-position: 10px 10px; }
 body {
   position: fixed; inset: 0;
   font-family: var(--sans);
@@ -390,7 +389,7 @@ h1, h2, p { font-weight: inherit; }
   flex: 1; min-height: 0; overflow-x: auto; overflow-y: hidden;
   /* Reaches up under the header so the paper covers the whole screen. */
   margin-top: -92px; padding-top: 92px;
-  /* background: var(--dots) 10px 10px / 20px 20px local, var(--page); */
+  background: var(--dots) 10px 10px / 20px 20px local, var(--page);
   scrollbar-width: none; overscroll-behavior-x: contain;
   scroll-snap-type: x mandatory;
 }
