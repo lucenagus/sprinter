@@ -127,13 +127,14 @@ export function DrawPad({ value, onChange }) {
  * SVG filters for the hand-drawn look, rendered once: `ink*` gives a line a
  * pencil grain (no wobble, so a tail's pieces meet cleanly across sprints).
  * Three seeds, so neighbouring lines don't share the same grain. userSpaceOnUse: a straight line has a zero-height box, which
- * would switch a bounding-box filter off.
+ * would switch a bounding-box filter off. The region is kept tight (lines sit
+ * in a 12px-tall box, as wide as a sprint card): filters cost per pixel on phones.
  */
 export function SketchDefs() {
   return html`<svg class="sketch-defs" width="0" height="0" aria-hidden="true">
     <defs>
       ${[0, 1, 2].map((i) => html`
-        <filter id=${`ink${i}`} filterUnits="userSpaceOnUse" x="-40" y="-40" width="2000" height="200">
+        <filter id=${`ink${i}`} filterUnits="userSpaceOnUse" x="-12" y="-6" width="1200" height="24">
           <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="1" seed=${i * 7 + 3} result="grain" />
           <feColorMatrix in="grain" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -0.9 1.4" result="mask" />
           <feComposite in="SourceGraphic" in2="mask" operator="in" />

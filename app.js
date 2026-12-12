@@ -627,24 +627,33 @@ function Timeline({ s }) {
   }
 
   // The dotted paper moves with the strip, like drawing on one long page.
+  // It's a fixed layer shifted with a transform (no repaint), once per frame.
+  const frame = useRef(0);
+  const movePaper = () => {
+    const paper = document.querySelector('.paper');
+    if (paper) paper.style.transform = `translate3d(${-(scroller.current.scrollLeft % 20)}px, 0, 0)`;
+  };
   useEffect(() => {
-    const el = scroller.current;
-    const body = document.body.style;
-    const move = () => { body.backgroundPositionX = `${10 - el.scrollLeft}px`; };
-    move();
-    el.addEventListener('scroll', move, { passive: true });
-    return () => { el.removeEventListener('scroll', move); body.backgroundPositionX = ''; };
+    movePaper();
+    return () => { cancelAnimationFrame(frame.current); const p = document.querySelector('.paper'); if (p) p.style.transform = ''; };
   }, []);
 
   // Wideview: the emphasis follows the finger. Sprintview: once the strip
   // settles on another sprint, that one opens and the previous one closes.
   function onScroll() {
-    if (animating.current) return;
-    if (modeRef.current === 'wide') {
-      const i = middleIndex();
-      if (i !== focusRef.current) { haptic(); setFocused(i); }
-      return;
+    if (!frame.current) {
+      frame.current = requestAnimationFrame(() => {
+        frame.current = 0;
+        movePaper();
+        if (animating.current || modeRef.current !== 'wide' || !m) return;
+        // Every bar is the same width here, so the middle one is plain arithmetic (no layout reads).
+        const el = scroller.current;
+        const step = m.collapsedW + m.gap;
+        const i = Math.max(0, Math.min(count - 1, Math.round((el.scrollLeft + el.clientWidth / 2 - side - m.collapsedW / 2) / step)));
+        if (i !== focusRef.current) { haptic(); setFocused(i); }
+      });
     }
+    if (animating.current || modeRef.current === 'wide') return;
     clearTimeout(settleTimer.current);
     settleTimer.current = setTimeout(() => {
       if (animating.current) return;
@@ -951,6 +960,7 @@ function App() {
   }, []);
 
   return html`<${SketchDefs} />
+  <div class="paper" aria-hidden="true" />
   <div class="screen" key=${s.config ? 'timeline' : 'onboarding'}>
     ${s.config ? html`<${Timeline} s=${s} />` : html`<${Onboarding} />`}
   </div>`;

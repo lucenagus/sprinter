@@ -135,7 +135,11 @@
 
 html, body { height: 100%; background: var(--page); color: var(--ink); overflow: hidden; overscroll-behavior: none; }
 /* Dotted sketchbook paper. */
-body { background-image: radial-gradient(circle, var(--dot) 1px, transparent 1.3px); background-size: 20px 20px; background-position: 10px 10px; }
+.paper {
+  position: fixed; top: 0; bottom: 0; left: 0; right: -20px; z-index: -1; pointer-events: none;
+  background-image: radial-gradient(circle, var(--dot) 1px, transparent 1.3px); background-size: 20px 20px; background-position: 10px 10px;
+  will-change: transform;
+}
 body {
   position: fixed; inset: 0;
   font-family: var(--sans);
