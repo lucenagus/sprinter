@@ -1,6 +1,6 @@
 import { html, render, useState, useEffect, useLayoutEffect, useRef, useReducer } from './vendor/preact-htm.js';
 import * as S from './store.js';
-import { Glyph, DrawPad, Tail, Line, SketchDefs } from './draw.js';
+import { suggest, normalize } from './emoji.js';
 import { PHOSPHOR } from './icons.js';
 
 // ================= Platform helpers =================
@@ -86,14 +86,17 @@ function Ico({ n, cls = '' }) {
 
 // ================= Task circle =================
 
+/** A task's emoji. Tasks registered while icons were drawings have none, so it comes from the title. */
+const emojiOf = (task) => task.emoji || suggest(task.title)[0];
+
 /** A slot: a task (open / done / abandoned / missed), an empty "+" slot, or an empty past slot. */
-function TaskCircle({ task, state, addable, size, surface }) {
-  const cls = ['circle', state || '', !task && addable ? 'addable' : '', !task && !addable ? 'empty' : ''].join(' ');
+function TaskCircle({ emoji, state, addable, size, surface }) {
+  const cls = ['circle', state || '', !emoji && addable ? 'addable' : '', !emoji && !addable ? 'empty' : ''].join(' ');
   return html`<span class=${cls} style=${surface ? { '--s': `${size}px`, '--surface': surface } : { '--s': `${size}px` }}>
     ${state === 'missed'
       ? html`<${Ico} n="arrowBold" />`
-      : task
-        ? html`<${Glyph} task=${task} />`
+      : emoji
+        ? html`<span class="emoji" key=${emoji}>${emoji}</span>`
         : addable ? html`<${Ico} n="plusBold" />` : null}
     ${state === 'done' && html`<span class="badge"><${Ico} n="check" /></span>`}
     ${state === 'abandoned' && html`<span class="badge skull"><${Ico} n="skull" /></span>`}
@@ -147,39 +150,118 @@ function SheetHead({ label, onClose }) {
   </div>`;
 }
 
+// ================= Emoji picker =================
+// Every emoji (≈1,900), searchable in English or Portuguese. The list loads the
+// first time the picker opens. Typing an emoji from the system emoji keyboard
+// into the search field picks it straight away, so nothing is out of reach.
+
+let EMOJI_ALL = null;
+const loadEmoji = () => (EMOJI_ALL
+  ? Promise.resolve(EMOJI_ALL)
+  : import('./emoji-data.js').then(({ EMOJI_GROUPS }) => (EMOJI_ALL = EMOJI_GROUPS.map(([name, text]) => ({
+    name,
+    items: text.split('\n').map((line) => {
+      const i = line.indexOf(' ');
+      return { e: line.slice(0, i), words: ` ${line.slice(i + 1)}` };
+    }),
+  })))));
+
+const GRAPHEMES = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+const IS_EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}|⃣/u;
+/** The last emoji typed into a string, if any (keeps skin tones, flags and ZWJ sequences whole). */
+function lastEmoji(s) {
+  if (!s || !IS_EMOJI.test(s)) return null;
+  const parts = GRAPHEMES ? [...GRAPHEMES.segment(s)].map((g) => g.segment) : [...s];
+  return parts.filter((g) => IS_EMOJI.test(g)).at(-1) || null;
+}
+
+function EmojiPicker({ current, suggested, onPick }) {
+  const [q, setQ] = useState('');
+  const [all, setAll] = useState(EMOJI_ALL);
+  useEffect(() => { if (!all) loadEmoji().then(setAll); }, []);
+
+  const onInput = (e) => {
+    const v = e.currentTarget.value;
+    const typed = lastEmoji(v);
+    if (typed) { onPick(typed); return; }
+    setQ(v);
+  };
+
+  const keep = (e) => e.preventDefault(); // tapping an emoji shouldn't close the keyboard
+  const chip = (e) => html`<button key=${e} class=${`chip ${e === current ? 'on' : ''}`}
+    onMouseDown=${keep} onClick=${() => onPick(e)}>${e}</button>`;
+
+  const words = normalize(q).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  let body;
+  if (!all) {
+    body = html`<p class="picker-empty mono s9 ash">Loading…</p>`;
+  } else if (words.length) {
+    const hits = [];
+    for (const g of all) for (const it of g.items) if (words.every((w) => it.words.includes(` ${w}`))) hits.push(it.e);
+    body = hits.length
+      ? html`<div class="picker-grid">${hits.slice(0, 240).map(chip)}</div>`
+      : html`<p class="picker-empty mono s9 ash">Nothing for “${q.trim()}”. Try the emoji keyboard.</p>`;
+  } else {
+    body = [
+      html`<section key="sug"><span class="picker-label mono s9 ash">Suggested</span><div class="picker-grid">${suggested.map(chip)}</div></section>`,
+      ...all.map((g) => html`<section key=${g.name} class="picker-group">
+        <span class="picker-label mono s9 ash">${g.name}</span>
+        <div class="picker-grid">${g.items.map((it) => chip(it.e))}</div>
+      </section>`),
+    ];
+  }
+
+  return html`<div class="picker">
+    <label class="picker-search">
+      <${Ico} n="search" />
+      <input type="search" placeholder="Search, or type any emoji" value=${q} autocomplete="off"
+        autocorrect="off" spellcheck="false" enterkeyhint="search" onInput=${onInput} />
+    </label>
+    <div class="picker-scroll">${body}</div>
+  </div>`;
+}
+
 /**
- * Write a task and draw its icon, then confirm the commitment. With `initial`
- * it edits an existing task instead (rename / redraw, no confirm step).
+ * Write a task (emoji suggested while typing), then confirm the commitment. With
+ * `initial` it edits an existing task instead (name / emoji, no confirm step).
  */
 function AddTaskSheet({ heading = '', initial = null, onCommit, onClose }) {
   const editing = !!initial;
   const [title, setTitle] = useState(initial?.title ?? '');
-  const [drawing, setDrawing] = useState(initial?.drawing ?? '');
+  const [picked, setPicked] = useState(initial ? emojiOf(initial) : null);
+  const [picking, setPicking] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const input = useRef();
 
+  const suggestions = suggest(title);
+  const emoji = picked ?? suggestions[0];
   const trimmed = title.trim();
-  const ready = !!trimmed && !!drawing;
 
   useEffect(() => { if (!confirming && !editing) input.current?.focus({ preventScroll: true }); }, [confirming]);
 
-  const commit = () => { haptic(); onCommit(drawing, trimmed); onClose(); };
+  const choose = (e) => { setPicked(e); setPicking(false); input.current?.focus({ preventScroll: true }); };
+  const commit = () => { haptic(); onCommit(emoji, trimmed); onClose(); };
   const next = () => {
-    if (!ready) return;
+    if (!trimmed) return;
     input.current?.blur();
+    setPicking(false);
     if (editing) commit(); else setConfirming(true);
   };
   const edit = () => { primeKeyboard(); setConfirming(false); };
+  const keepFocus = (e) => e.preventDefault(); // tapping an emoji shouldn't close the keyboard
+
+  const chip = (e) => html`<button key=${e} class=${`chip ${e === emoji ? 'on' : ''}`}
+    onMouseDown=${keepFocus} onClick=${() => choose(e)}>${e}</button>`;
 
   if (confirming) {
     return html`
       <${SheetHead} label="Commit to this?" onClose=${onClose} />
       <div class="stack swap" key="confirm">
         <div class="big-row">
-          <${TaskCircle} task=${{ drawing }} state="open" size=${60} surface="var(--paper)" />
+          <${TaskCircle} emoji=${emoji} state="open" size=${60} surface="var(--paper)" />
           <span class="big-title">${trimmed}</span>
         </div>
-        <p class="quiet">Once registered, a task can't be deleted. You can rename or redraw it, but in the end you either complete it — or give it up.</p>
+        <p class="quiet">Once registered, a task can't be deleted. You can change its name or emoji, but in the end you either complete it — or give it up.</p>
         <div class="btn-row">
           <button class="pill outline" onClick=${edit}>Edit</button>
           <button class="pill" onClick=${commit}>Commit</button>
@@ -190,13 +272,21 @@ function AddTaskSheet({ heading = '', initial = null, onCommit, onClose }) {
   return html`
     <${SheetHead} label=${heading} onClose=${onClose} />
     <div class="stack swap" key="write">
+      <button class="emoji-pick" aria-label="Choose emoji"
+        onClick=${() => { input.current?.blur(); setPicking((p) => !p); }}>
+        <${TaskCircle} emoji=${emoji} state="open" size=${84} surface="var(--paper)" />
+        <span class="hint"><${Ico} n=${picking ? 'x' : 'plus'} /></span>
+      </button>
       <input ref=${input} class="title-input" placeholder="What will you do?" value=${title}
-        maxlength="32" enterkeyhint=${drawing ? 'next' : 'done'} autocomplete="off"
+        maxlength="32" enterkeyhint=${editing ? 'done' : 'next'} autocomplete="off"
         onInput=${(e) => setTitle(e.currentTarget.value)}
-        onKeyDown=${(e) => { if (e.key === 'Enter') { if (ready) next(); else input.current?.blur(); } }} />
-      <${DrawPad} value=${drawing} onChange=${setDrawing} />
+        onFocus=${() => setPicking(false)}
+        onKeyDown=${(e) => { if (e.key === 'Enter') next(); }} />
+      ${picking
+        ? html`<${EmojiPicker} current=${emoji} suggested=${suggestions} onPick=${choose} />`
+        : html`<div class="chips">${suggestions.map(chip)}</div>`}
       <div class="foot center">
-        <button class="pill" disabled=${!ready} onClick=${next}>${editing ? 'Save' : 'Add task'}</button>
+        <button class="pill" disabled=${!trimmed} onClick=${next}>${editing ? 'Save' : 'Add task'}</button>
       </div>
     </div>`;
 }
@@ -234,7 +324,7 @@ function ActionPopup({ pop, onClose, onEdit }) {
     <div ref=${box} class=${`pop ${pos ? 'placed' : ''}`} role="menu"
       style=${pos ? { top: `${pos.top}px`, left: `${pos.left}px`, transformOrigin: pos.origin } : { visibility: 'hidden' }}>
       <div class="pop-head">
-        <span class="pop-glyph"><${Glyph} task=${task} /></span>
+        <span class="pop-emoji">${emojiOf(task)}</span>
         <span class="pop-title">${task.title}</span>
       </div>
       ${confirm
@@ -418,7 +508,7 @@ function Stats({ onBack, onClose }) {
       ${st.longest && html`<div>
         <span class="mono s9 ash">Carried the longest</span>
         <div class="big-row longest">
-          <${TaskCircle} task=${st.longest.task} state="open" size=${44} surface="var(--paper)" />
+          <${TaskCircle} emoji=${emojiOf(st.longest.task)} state="open" size=${44} surface="var(--paper)" />
           <span class="t">${st.longest.task.title}</span>
           <span class="mono s9 ash">${st.longest.span} sprints</span>
         </div>
@@ -436,27 +526,32 @@ function Stats({ onBack, onClose }) {
 // The strip is magnetic in both modes (scroll snapping, one sprint per swipe).
 
 /**
- * Bars fill the full height. Each slot is a card; cards share the bar's height
- * with the same gap as the bar's padding, and rows line up across sprints so
- * carry lines stay straight.
+ * Each slot is a circle in wideview that widens into a pill in sprintview (same
+ * height, so only the width moves). Rows sit together, centered in the height, and
+ * line up across sprints, so carry strokes stay straight.
  */
 function barMetrics(width, height, rows) {
   const barH = Math.max(240, height - 12 - 16 - 34); // track padding, marker under the bar
-  const pad = 6;          // gap between cards = gap between sprints
-  const cardW = 64;       // card width in wideview (and the icon column when open)
-  const cardH = (barH - pad * (rows - 1)) / rows;
-  const cardR = Math.min(20, cardH / 2);
+  const gap = 6;          // between rows (see .rows) and between sprints
+  const size = Math.min(64, (barH - gap * (rows - 1)) / rows); // circle diameter = pill height
   return {
-    pad, cardW, cardH, cardR, gap: pad, barH,
-    barR: cardR,
-    collapsedW: cardW,
+    size, gap, barH,
+    collapsedW: size,
     expandedW: width - 32,  // lines up with the header (16px each side)
   };
 }
 
+/**
+ * A carried-over task's stroke through one sprint. The pieces overlap into a single
+ * thick line that fades in where the task began and ends behind its card.
+ */
+function Trail({ end, start }) {
+  return html`<i class=${`trail to-${end} ${start ? 'first' : ''}`} aria-hidden="true" />`;
+}
+
 function Row({ slot, isCurrent, expanded, m, onAdd, onToggle, onMenu }) {
   const { task, state } = slot;
-  const style = { height: `${m.cardH}px`, borderRadius: `${m.cardR}px` };
+  const style = { height: `${m.size}px` };
   const hold = useRef({});
 
   // Microanimation when a current task is checked, given up, or un-checked.
@@ -484,7 +579,7 @@ function Row({ slot, isCurrent, expanded, m, onAdd, onToggle, onMenu }) {
 
   if (isCurrent && !task && !slot.blocked) {
     return html`<button class="card addable" style=${style} onClick=${stop(onAdd)}>
-      <span class="card-icon" style=${{ width: `${m.cardW}px` }}><${Ico} n="plusBold" /></span>
+      <span class="card-icon" style=${{ width: `${m.size}px` }}><${Ico} n="plusBold" /></span>
       <span class="detail"><span class="title">Add a task</span></span>
     </button>`;
   }
@@ -520,34 +615,45 @@ function Row({ slot, isCurrent, expanded, m, onAdd, onToggle, onMenu }) {
       role=${tappable ? 'button' : undefined} tabindex=${tappable ? 0 : -1}
       aria-label=${task ? `${task.title}: ${state}` : 'Empty slot'}
       onClick=${click} ...${press}>
-    ${state === 'missed' && html`<${Tail} seed=${slot.row * 31 + slot.sprint * 7} start=${!slot.fromPrevious} head=${slot.head} />`}
-    ${state !== 'missed' && html`<span class="card-icon" style=${{ width: `${m.cardW}px` }}>
-      ${task && html`<${Glyph} task=${task} />`}
-    </span>`}
-    ${state !== 'missed' && html`<span class="detail">
-      <span class=${`title ${task ? state : 'empty'}`}><span class="tt">${task ? task.title : ''}</span></span>
-    </span>`}
+    ${state === 'missed'
+      ? html`<${Trail} end=${slot.end} start=${!slot.fromPrevious} />`
+      : html`
+        ${state === 'done' && !isCurrent && html`<span class="card-mark"><${Ico} n="checkCircleFill" /></span>`}
+        ${state === 'abandoned' && html`<span class="card-mark"><${Ico} n="skull" /></span>`}
+        ${(fx.current === 'fx-done' || fx.current === 'fx-gaveup') && html`<span class="card-burst" aria-hidden="true">
+          <${Ico} n=${fx.current === 'fx-done' ? 'checkCircleFill' : 'skull'} />
+        </span>`}
+        <span class="card-icon" style=${{ width: `${m.size}px` }}>
+          ${task && html`<span class="emoji" key=${emojiOf(task)}>${emojiOf(task)}</span>`}
+        </span>
+        <span class="detail">
+          <span class=${`title ${task ? state : 'empty'}`}>${task ? task.title : ''}</span>
+          ${task && isCurrent && state === 'open'
+            && html`<span class="acts">
+              <button class="act" aria-label="Mark as done" onClick=${stop(() => onToggle(task))}><${Ico} n="checkLine" /></button>
+              <button class="act" aria-label="Give up" onClick=${stop((e) => onMenu(task, e.currentTarget, true))}><${Ico} n="skullLine" /></button>
+            </span>`}
+          ${task && isCurrent && state === 'done'
+            && html`<button class="act pop-in" aria-label="Undo done" onClick=${stop(() => onToggle(task))}><${Ico} n="undo" /></button>`}
+        </span>`}
   </div>`;
 }
 
 function SprintBar({ index, s, isCurrent, expanded, focused, m, onTap, onAdd, onToggle, onMenu }) {
   const slots = S.slots(index, s);
   const width = expanded ? m.expandedW : m.collapsedW;
-  const cy = (row) => row * (m.cardH + m.pad) + m.cardH / 2;
 
   return html`<div data-i=${index}
       class=${`bar ${isCurrent ? 'current' : ''} ${expanded ? 'expanded' : ''} ${focused ? 'focus' : 'dim'}`}
       style=${{ width: `${width}px` }} onClick=${onTap}>
-    <div class="bar-body" style=${{ height: `${m.barH}px`, borderRadius: `${m.barR}px` }}>
-      ${slots.filter((x) => x.toNext).map((x) => html`<${Line} key=${`out${x.row}`} cls="link" seed=${x.row * 31 + x.sprint * 7 + 3}
-        style=${{ top: `${cy(x.row)}px`, right: `${-m.gap}px`, width: `${m.gap}px` }} />`)}
-      <div class="rows" style=${{ gap: `${m.pad}px` }}>
+    <div class="bar-body" style=${{ height: `${m.barH}px` }}>
+      <div class="rows">
         ${slots.map((x) => html`<${Row} key=${x.row} slot=${x} isCurrent=${isCurrent} expanded=${expanded}
           m=${m} onAdd=${onAdd} onToggle=${onToggle} onMenu=${onMenu} />`)}
       </div>
     </div>
     <div class="bar-label">
-      <span class=${`tag ${focused ? 'on' : isCurrent ? 'now' : ''}`}>${S.shortLabel(index, s)}</span>
+      <span class=${`tag mono s10 ${focused ? 'on' : isCurrent ? 'now' : ''}`}>${S.shortLabel(index, s)}</span>
     </div>
   </div>`;
 }
@@ -559,10 +665,113 @@ function NextSprint({ s, cur, m, width }) {
   // Fills the room right of the current sprint, so the text sits centered in it.
   return html`<div class="next" style=${{ width: `${width}px` }} aria-label=${`Next ${noun} in ${days} days`}>
     <div class="next-body" style=${{ height: `${m.barH}px` }}>
-      <span class="next-word">next</span>
-      <span class="next-word">${noun}:</span>
-      <span class="next-num">${days}</span>
-      <span class="next-word">${days === 1 ? 'day' : 'days'}</span>
+      <span class="mono s10 ash">${S.shortLabel(cur + 1, s)}</span>
+      <span class="next-days">${days} ${days === 1 ? 'day' : 'days'}</span>
+    </div>
+  </div>`;
+}
+
+/**
+ * Sprintview's label carousel: drag or flick the labels sideways to travel through
+ * the sprints. The middle one is active and the rest fade out at both edges. While
+ * it's being used, the active label pops up enlarged, like a key on the iOS keyboard.
+ *
+ * Only one side leads at a time: while the dial is in use it moves the strip
+ * (onMove / onEnd); the rest of the time the strip moves it (follow.current).
+ *
+ * `pitch` is how far apart the labels sit in wideview: switching views, they glide
+ * between that spacing and the dial's tighter one, around the active label (--t in CSS).
+ */
+const DIAL_ITEM = 48;
+function LabelDial({ s, count, cur, focus, open, pitch, follow, onMove, onEnd }) {
+  const el = useRef();
+  const leading = useRef(false);
+  const down = useRef(false);
+  const drag = useRef(null); // mouse only: touch scrolls natively
+  const idle = useRef();
+  const [held, setHeld] = useState(false);
+  const [mid, setMid] = useState(focus);
+  const clamp = (i) => Math.max(0, Math.min(count - 1, i));
+  const show = (pos) => setMid(clamp(Math.round(pos)));
+
+  follow.current = (pos) => {
+    if (leading.current || !el.current) return;
+    el.current.scrollLeft = pos * DIAL_ITEM;
+    show(pos);
+  };
+  useLayoutEffect(() => { follow.current(focus); }, [focus, open, count]);
+  useEffect(() => () => clearTimeout(idle.current), []);
+
+  // Snapping is on only while a finger leads, so it never fights the strip.
+  const lead = (snap) => {
+    leading.current = true;
+    el.current.classList.toggle('no-snap', !snap);
+    setHeld(true);
+  };
+  const settle = () => {
+    clearTimeout(idle.current);
+    idle.current = setTimeout(() => {
+      if (down.current || !leading.current) return;
+      leading.current = false;
+      el.current.classList.add('no-snap');
+      setHeld(false);
+      onEnd();
+    }, 140);
+  };
+  const glide = (i) => { el.current.scrollTo({ left: clamp(i) * DIAL_ITEM, behavior: 'smooth' }); settle(); };
+
+  const onScroll = () => {
+    if (!leading.current) return;
+    const pos = el.current.scrollLeft / DIAL_ITEM;
+    show(pos);
+    onMove(pos);
+    settle();
+  };
+  const release = () => { down.current = false; settle(); };
+  const mouse = {
+    onPointerDown: (e) => {
+      if (e.pointerType !== 'mouse') return;
+      down.current = true;
+      drag.current = { x: e.clientX, left: el.current.scrollLeft, moved: false };
+      el.current.setPointerCapture(e.pointerId);
+      lead(false);
+    },
+    onPointerMove: (e) => {
+      const d = drag.current;
+      if (!d || !down.current) return;
+      if (Math.abs(e.clientX - d.x) > 4) d.moved = true;
+      if (d.moved) el.current.scrollLeft = d.left - (e.clientX - d.x);
+    },
+    onPointerUp: () => {
+      if (!drag.current) return;
+      down.current = false;
+      if (drag.current.moved) glide(Math.round(el.current.scrollLeft / DIAL_ITEM));
+      else settle();
+    },
+    onPointerCancel: () => { if (drag.current) { drag.current = null; release(); } },
+  };
+  // A tap travels to the label under the finger.
+  const onClick = (e) => {
+    const moved = drag.current?.moved;
+    drag.current = null;
+    if (moved) return;
+    const r = el.current.getBoundingClientRect();
+    lead(false);
+    glide(Math.round((el.current.scrollLeft + e.clientX - r.left - r.width / 2) / DIAL_ITEM));
+  };
+
+  return html`<div class=${`dial ${open ? 'open' : ''} ${held ? 'held' : ''}`} aria-hidden=${!open}
+      style=${{ '--item': `${DIAL_ITEM}px`, '--spread': `${pitch - DIAL_ITEM}px` }}>
+    <div class="dial-strip no-snap" ref=${el} onScroll=${onScroll} onClick=${onClick}
+        onTouchStart=${() => { down.current = true; lead(true); }} onTouchEnd=${release} onTouchCancel=${release}
+        onWheel=${() => { if (!leading.current) lead(true); settle(); }} ...${mouse}>
+      ${Array.from({ length: count }, (_, i) => html`<span class="dial-item" key=${i} style=${{ '--n': i - focus }}>
+        <span class=${`tag mono s10 ${i === mid ? 'on' : i === cur ? 'now' : ''}`}>${S.shortLabel(i, s)}</span>
+      </span>`)}
+    </div>
+    <div class="dial-key" aria-hidden="true">
+      <svg viewBox="0 0 96 108"><path d="M20 0H76A20 20 0 0 1 96 20V40C96 62 73 62 73 84V96A12 12 0 0 1 61 108H35A12 12 0 0 1 23 96V84C23 62 0 62 0 40V20A20 20 0 0 1 20 0Z" /></svg>
+      <span class="mono">${S.shortLabel(mid, s)}</span>
     </div>
   </div>`;
 }
@@ -582,10 +791,12 @@ function Timeline({ s }) {
   const animating = useRef(false);
   const placed = useRef(false);
   const lastCur = useRef(cur);
+  const dialing = useRef(false);  // the label carousel is moving the strip
+  const dialFollow = useRef(() => {});
 
   useLayoutEffect(() => {
     const el = scroller.current;
-    const measure = () => setBox({ w: el.clientWidth, h: el.clientHeight - parseFloat(getComputedStyle(el).paddingTop) });
+    const measure = () => setBox({ w: el.clientWidth, h: el.clientHeight });
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
@@ -596,6 +807,9 @@ function Timeline({ s }) {
   const m = box && barMetrics(box.w, box.h, S.maxRows(s));
   // Enough room on both ends for the first and last bar to sit in the middle.
   const side = m ? (box.w - m.collapsedW) / 2 : 0;
+  // Sprintview: scrollLeft of the first sprint when centered, and from one sprint to the next.
+  const openBase = m ? side + (m.expandedW - box.w) / 2 : 0;
+  const openStep = m ? m.expandedW + m.gap : 1;
   const modeRef = useRef(mode);
   modeRef.current = mode;
   const settleTimer = useRef();
@@ -639,18 +853,19 @@ function Timeline({ s }) {
     if (!frame.current) {
       frame.current = requestAnimationFrame(() => {
         frame.current = 0;
-        if (animating.current || modeRef.current !== 'wide' || !m) return;
-        // Every bar is the same width here, so the middle one is plain arithmetic (no layout reads).
+        if (animating.current || dialing.current || !m) return;
         const el = scroller.current;
+        if (modeRef.current !== 'wide') { dialFollow.current((el.scrollLeft - openBase) / openStep); return; }
+        // Every bar is the same width here, so the middle one is plain arithmetic (no layout reads).
         const step = m.collapsedW + m.gap;
         const i = Math.max(0, Math.min(count - 1, Math.round((el.scrollLeft + el.clientWidth / 2 - side - m.collapsedW / 2) / step)));
         if (i !== focusRef.current) { haptic(); setFocused(i); }
       });
     }
-    if (animating.current || modeRef.current === 'wide') return;
+    if (animating.current || dialing.current || modeRef.current === 'wide') return;
     clearTimeout(settleTimer.current);
     settleTimer.current = setTimeout(() => {
-      if (animating.current) return;
+      if (animating.current || dialing.current) return;
       const i = middleIndex();
       if (i !== focusRef.current) { haptic(); keepCentered(i, () => setFocused(i)); }
     }, 90);
@@ -666,12 +881,29 @@ function Timeline({ s }) {
     change();
     const start = performance.now();
     const follow = () => {
+      if (dialing.current) { animating.current = false; return; }
       el.scrollLeft = centerOf(i);
       if (performance.now() - start < 620) requestAnimationFrame(follow);
       else { el.classList.remove('no-snap'); animating.current = false; }
     };
     requestAnimationFrame(follow);
   }
+
+  // The label carousel leads: the strip travels along with it, sprint by sprint.
+  const dialMove = (pos) => {
+    const el = scroller.current;
+    if (!dialing.current) { dialing.current = true; clearTimeout(settleTimer.current); el.classList.add('no-snap'); }
+    el.scrollLeft = openBase + pos * openStep;
+    const i = Math.max(0, Math.min(count - 1, Math.round(pos)));
+    if (i !== focusRef.current) { haptic(); setFocused(i); }
+  };
+  const dialEnd = () => {
+    if (!dialing.current) return;
+    const el = scroller.current;
+    el.scrollLeft = centerOf(focusRef.current);
+    el.classList.remove('no-snap');
+    dialing.current = false;
+  };
 
   const switchMode = (next, i) => keepCentered(i, () => { setFocused(i); setMode(next); });
 
@@ -729,7 +961,7 @@ function Timeline({ s }) {
           <span class="head-title">${S.rangeTitle(fRange)}</span>
           <span class="head-status mono s10 ash">
             ${f !== cur && html`<${Ico} n="lock" />`}
-            ${S.doneCount(f, s)}/${S.eraAt(f, s).slots} done · ${f === cur ? S.daysLeft(fRange.end, s) : 'Locked'}
+            ${S.doneCount(f, s)}/${S.eraAt(f, s).slots} done${f === cur ? ` · ${S.daysLeft(fRange.end, s)}` : ''}
           </span>
         </div>
         <div class="head-right">
@@ -738,19 +970,21 @@ function Timeline({ s }) {
       </div>
     </header>
     <div class="scroller" ref=${scroller} onScroll=${onScroll}>
-      ${m && html`<div class="track" style=${{ gap: `${m.gap}px`, paddingLeft: `${side}px` }}>
+      ${m && html`<div class="track" style=${{ gap: `${m.gap}px`, paddingLeft: `${side}px`, '--size': `${m.size}px` }}>
         ${Array.from({ length: count }, (_, i) => html`<${SprintBar} key=${i} index=${i} s=${s}
           isCurrent=${i === cur} expanded=${sprint} focused=${i === focus} m=${m}
           onTap=${() => tapBar(i)} onAdd=${addTask} onToggle=${toggleDone} onMenu=${menu} />`)}
         <${NextSprint} s=${s} cur=${cur} m=${m} width=${Math.max(m.collapsedW, side - m.gap)} />
       </div>`}
     </div>
+    <${LabelDial} s=${s} count=${count} cur=${cur} focus=${f} open=${sprint} pitch=${m ? m.collapsedW + m.gap : DIAL_ITEM}
+      follow=${dialFollow} onMove=${dialMove} onEnd=${dialEnd} />
     <${Sheet} open=${!!sheet} onClose=${close}>
       ${sheet && (sheet.type === 'add'
-        ? html`<${AddTaskSheet} key=${sheet.key} onCommit=${(d, t) => S.addTask(d, t)} onClose=${close} />`
+        ? html`<${AddTaskSheet} key=${sheet.key} onCommit=${(e, t) => S.addTask(e, t)} onClose=${close} />`
         : sheet.type === 'edit'
           ? html`<${AddTaskSheet} key=${sheet.key} initial=${sheet.task}
-              onCommit=${(d, t) => S.editTask(sheet.task.id, { drawing: d, title: t })} onClose=${close} />`
+              onCommit=${(e, t) => S.editTask(sheet.task.id, { emoji: e, title: t })} onClose=${close} />`
           : html`<${OptionsSheet} key=${sheet.key} dev=${dev} onClose=${close} />`)}
     <//>
     ${pop && html`<${ActionPopup} key=${pop.key} pop=${pop} onClose=${closePop}
@@ -802,7 +1036,7 @@ const REEL = (() => {
       const x = rnd();
       const len = Math.min(cols - c, x < 0.5 ? 1 : x < 0.82 ? 2 : 3);
       const end = rnd() < 0.72 ? 'done' : 'abandoned';
-      for (let k = 0; k < len; k++) grid[c + k][r] = { state: k === len - 1 ? end : 'missed', linked: k > 0 && k < len - 1, head: k === len - 2 };
+      for (let k = 0; k < len; k++) grid[c + k][r] = { state: k === len - 1 ? end : 'missed', start: k === 0, end };
       c += len;
     }
   }
@@ -814,9 +1048,8 @@ function WelcomeReel() {
     <div class="reel-track">
       ${[...REEL, ...REEL].map((col, i) => html`<div class="reel-col" key=${i}>
         ${col.map((t, r) => html`<div class=${`card ${t.state}`} key=${r}>
-          ${t.linked && html`<${Line} cls="reel-link" seed=${r * 31 + i * 7 + 3} />`}
           ${t.state === 'missed'
-            ? html`<${Tail} seed=${r * 31 + i * 7} start=${!t.linked} head=${t.head} />`
+            ? html`<${Trail} end=${t.end} start=${t.start} />`
             : html`<span class="card-icon"><${Ico} n=${t.state === 'done' ? 'checkCircleFill' : 'skull'} /></span>`}
         </div>`)}
       </div>`)}
@@ -891,7 +1124,7 @@ function Onboarding() {
           const d = drafts[i];
           return d
             ? html`<div class="draft filled" key=${d.id}>
-                <${TaskCircle} task=${d} state="open" size=${44} surface="var(--paper)" />
+                <${TaskCircle} emoji=${d.emoji} state="open" size=${44} surface="var(--paper)" />
                 <span class="t">${d.title}</span>
                 <span class="mono s10 ash">${pad(i + 1)}</span>
               </div>`
@@ -921,7 +1154,7 @@ function Onboarding() {
     <div class="step" key=${step}>${[welcome, cadenceStep, countStep, firstTasks][step]()}</div>
     <${Sheet} open=${!!adding} onClose=${() => setAdding(null)}>
       ${adding && html`<${AddTaskSheet} key=${adding.key} heading=${adding.heading}
-        onCommit=${(drawing, title) => setDrafts((d) => [...d, { id: `${Date.now()}`, drawing, title }])}
+        onCommit=${(emoji, title) => setDrafts((d) => [...d, { id: `${Date.now()}`, emoji, title }])}
         onClose=${() => setAdding(null)} />`}
     <//>`;
 }
@@ -953,8 +1186,7 @@ function App() {
     return () => mq.removeEventListener('change', S.refresh);
   }, []);
 
-  return html`<${SketchDefs} />
-  <div class="screen" key=${s.config ? 'timeline' : 'onboarding'}>
+  return html`<div class="screen" key=${s.config ? 'timeline' : 'onboarding'}>
     ${s.config ? html`<${Timeline} s=${s} />` : html`<${Onboarding} />`}
   </div>`;
 }

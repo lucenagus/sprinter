@@ -8,12 +8,6 @@
   font-display: swap;
 }
 @font-face {
-  font-family: 'Patrick Hand';
-  src: url('fonts/PatrickHand.ttf') format('truetype');
-  font-weight: 400;
-  font-display: swap;
-}
-@font-face {
   font-family: 'Sometype Mono';
   src: url('fonts/SometypeMono.ttf') format('truetype');
   font-weight: 400 700;
@@ -28,10 +22,10 @@
   --ash: #6B645A;      /* secondary text: 4.5:1 on the page */
   --glyph: #9A9286;    /* gray icons inside slots */
   --pop: #0A0A0A;      /* action popup */
-  --stone: #DDD7CD;
+  --stone: #DADADA;
   --pebble: #E7E2D9;
   --mint: #BFEDD2;     /* chart */
-  --leaf: #5FD394;     /* done */
+  --leaf: #9BE3BC;     /* done */
   --slate: #5E5E5E;
   --rose: #5E5E5E;
   --red: #0A0A0A;      /* given up: black in light mode, red in dark */
@@ -40,15 +34,12 @@
   --carry: var(--pebble);
   --bar: #FDFCFA;      /* sprint bar at full strength */
   --mixer: #4A3F2E;    /* warm dark mixed into the page for carried cards */
-  --card-open: color-mix(in srgb, #FFFFFF 80%, var(--page)); /* task cards (open and carried): lighter than the page */
+  --card-open: #EBEBEB; /* open task cards: a shade darker than the page */
   --card-past: var(--card-open);
-  --hush: color-mix(in srgb, #FFFFFF 40%, var(--page)); /* empty past slot */
+  --hush: #F5F5F5; /* empty past slot */
   --dim: 80%;          /* how much of its color an unfocused sprint shows */
-  --page: #FAF9F6;     /* app background: off-white */
-  --dot: rgba(10, 10, 10, .17); /* paper dots */
-  --marker-done: #23A15A; /* drawing color: done */
-  --marker-red: #E5484D;  /* drawing color: given up */
-  --ring: #B9B1A3;     /* free slot outline */
+  --page: #FCFCFC;     /* app background: same as the portfolio site */
+  --ring: #B3B3B3;     /* free slot outline */
   --press: rgba(10, 10, 10, .07);
   --veil: rgba(10, 10, 10, .22);
   --on-color: #FFFFFF;
@@ -57,7 +48,6 @@
   --spring: cubic-bezier(.34, 1.56, .64, 1);
   --sans: 'Instrument Sans', -apple-system, system-ui, sans-serif;
   --mono: 'Sometype Mono', ui-monospace, Menlo, monospace;
-  --hand: 'Patrick Hand', 'Instrument Sans', system-ui, sans-serif;
   --top: env(safe-area-inset-top, 0px);
   --bottom: env(safe-area-inset-bottom, 0px);
   color-scheme: light;
@@ -76,7 +66,7 @@
   --stone: #3A3631;
   --pebble: #2C2925;
   --mint: #1E5A3A;
-  --leaf: #4FD58A;
+  --leaf: #86DDAE;
   --slate: #707070;
   --rose: #5A2023;
   --red: #F57F83;
@@ -88,9 +78,6 @@
   --card-past: var(--card-open);
   --dim: 80%;
   --page: #0E0D0B;
-  --dot: rgba(244, 241, 236, .14);
-  --marker-done: #4FD58A;
-  --marker-red: #F57F83;
   --ring: #5C564D;
   --hush: rgba(244, 237, 226, .04);
   --press: rgba(255, 255, 255, .08);
@@ -109,7 +96,7 @@
   --stone: #3A3631;
   --pebble: #2C2925;
   --mint: #1E5A3A;
-  --leaf: #4FD58A;
+  --leaf: #86DDAE;
   --slate: #707070;
   --rose: #5A2023;
   --red: #F57F83;
@@ -121,9 +108,6 @@
   --card-past: var(--card-open);
   --dim: 80%;
   --page: #0E0D0B;
-  --dot: rgba(244, 241, 236, .14);
-  --marker-done: #4FD58A;
-  --marker-red: #F57F83;
   --ring: #5C564D;
   --hush: rgba(244, 237, 226, .04);
   --press: rgba(255, 255, 255, .08);
@@ -134,11 +118,6 @@
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 
 html, body { height: 100%; background: var(--page); color: var(--ink); overflow: hidden; overscroll-behavior: none; }
-/* Dotted sketchbook paper. */
-/* Dotted sketchbook paper: painted on the strip's scroller (see .scroller), so it
-   scrolls natively with the weeks, on the compositor, with no JavaScript. */
-:root { --dots: radial-gradient(circle, var(--dot) 1px, transparent 1.3px); }
-body { background-image: var(--dots); background-size: 20px 20px; background-position: 10px 10px; }
 body {
   position: fixed; inset: 0;
   font-family: var(--sans);
@@ -310,7 +289,7 @@ h1, h2, p { font-weight: inherit; }
 .screen { position: relative; }
 
 /* Header: two layers that crossfade between wideview and sprintview. */
-.tl-head { position: relative; z-index: 1; flex: none; height: 92px; margin: 0 24px; }
+.tl-head { position: relative; flex: none; height: 92px; margin: 0 24px; }
 .head-wide, .head-sprint {
   position: absolute; inset: 0; padding-top: 10px;
   transition: opacity .35s var(--ease), transform .5s var(--ease);
@@ -335,20 +314,19 @@ h1, h2, p { font-weight: inherit; }
   mask-image: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent);
 }
 .reel-track { --card: var(--card-open); --card-carry: var(--card-past); display: flex; gap: 6px; width: max-content; height: 100%; animation: reel 42s linear infinite; }
-.reel-col { width: 64px; display: flex; flex-direction: column; gap: 6px; }
-.reel .card { flex: 1; min-height: 0; --k: 100%; border-radius: 20px; overflow: visible; animation: none; }
+.reel-col { width: 64px; display: flex; flex-direction: column; justify-content: center; gap: 6px; }
+.reel .card { flex: none; height: 64px; --k: 100%; overflow: visible; animation: none; }
 .reel .card-icon { width: 100%; }
 .reel .card:not(.missed) .ico { width: 26px; height: 26px; }
-.reel .card.done .ico { color: var(--marker-done); }
-.reel .card.abandoned .ico { color: var(--marker-red); }
-.reel-link { left: -6px; top: 50%; width: 6px; height: 12px; margin-top: -6px; }
-.reel .card.done .card-icon, .reel .card.abandoned .card-icon { position: relative; }
+.reel .card.done .ico { color: #1F7A4A; }
+.reel .card.abandoned .ico { color: #7A7A7A; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .reel .card.abandoned .ico { color: #8E2A2E; } }
+:root[data-theme="dark"] .reel .card.abandoned .ico { color: #8E2A2E; }
 @keyframes reel { to { transform: translateX(calc(-50% - 3px)); } }
 @media (prefers-reduced-motion: reduce) { .reel-track { animation-play-state: paused; } }
 .hero .logo { width: min(210px, 56vw); }
 .icon-btn { width: 40px; height: 40px; margin-right: -8px; border-radius: 50%; display: grid; place-items: center; transition: transform .2s var(--spring); }
 .icon-btn .ico { width: 24px; height: 24px; }
-.icon-btn .ico-hand { width: 30px; height: 30px; } /* the drawing has margin in its box */
 .icon-btn:active { transform: scale(.9); }
 .nav-btn { height: 30px; padding: 0 14px; border-radius: 999px; background: var(--mist); transition: transform .2s var(--spring); }
 .nav-btn:active { transform: scale(.94); }
@@ -379,7 +357,7 @@ h1, h2, p { font-weight: inherit; }
 .back-btn .ico { width: 24px; height: 24px; }
 .back-btn:active { transform: scale(.88); }
 .head-center { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; animation: fade .35s var(--ease) backwards; }
-.head-title { font-family: var(--hand); font-size: 36px; font-weight: 400; line-height: 1; white-space: nowrap; }
+.head-title { font-size: 30px; font-weight: 500; letter-spacing: -.035em; line-height: 1; white-space: nowrap; }
 .head-status { display: flex; align-items: center; gap: 6px; }
 .head-status .ico-lock { width: 9px; height: 9px; }
 .head-sprint .head-right { justify-self: end; }
@@ -387,9 +365,6 @@ h1, h2, p { font-weight: inherit; }
 /* Magnetic horizontal strip: every swipe settles on one sprint, centered. */
 .scroller {
   flex: 1; min-height: 0; overflow-x: auto; overflow-y: hidden;
-  /* Reaches up under the header so the paper covers the whole screen. */
-  margin-top: -92px; padding-top: 92px;
-  background: var(--dots) 10px 10px / 20px 20px local, var(--page);
   scrollbar-width: none; overscroll-behavior-x: contain;
   scroll-snap-type: x mandatory;
 }
@@ -411,42 +386,86 @@ h1, h2, p { font-weight: inherit; }
 }
 
 .bar-label { height: 24px; margin-top: 10px; display: flex; justify-content: center; }
-.tag { height: 24px; line-height: 24px; padding: 0 9px; font-family: var(--hand); font-size: 17px; border-radius: 999px; color: var(--ash); transition: background .12s, color .12s; }
+.tag { height: 24px; line-height: 24px; padding: 0 9px; border-radius: 999px; color: var(--ash); transition: background .12s, color .12s; }
 .tag.now { color: var(--ink); }
 .tag.on { background: var(--ink); color: var(--paper); }
-.link { height: 12px; margin-top: -6px; transition: width .55s var(--ease); }
+
+/* Sprintview: the label carousel takes over from the labels under each sprint. The swap
+   itself is instant and unseen: at --t 0 both sets sit in the same places. From there
+   --t runs to 1, drawing the labels in around the active one and fading the edges. */
+@property --t { syntax: '<number>'; inherits: true; initial-value: 0; }
+.bar-label { transition: opacity 0s .55s; }
+.bar.expanded .bar-label { opacity: 0; transition: none; }
+.dial {
+  --t: 0; position: absolute; left: 0; right: 0; bottom: 0; height: 56px; opacity: 0; pointer-events: none;
+  transition: --t .55s var(--ease), opacity 0s .55s;
+}
+.dial.open { --t: 1; opacity: 1; pointer-events: auto; transition: --t .55s var(--ease); }
+.dial-strip {
+  display: flex; height: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory; touch-action: pan-x; cursor: grab; -webkit-user-select: none; user-select: none;
+  -webkit-mask-image: linear-gradient(90deg, rgba(0, 0, 0, calc(1 - var(--t))) 4%, #000 38%, #000 62%, rgba(0, 0, 0, calc(1 - var(--t))) 96%);
+  mask-image: linear-gradient(90deg, rgba(0, 0, 0, calc(1 - var(--t))) 4%, #000 38%, #000 62%, rgba(0, 0, 0, calc(1 - var(--t))) 96%);
+}
+.dial-strip.no-snap { scroll-snap-type: none; }
+.dial-strip::-webkit-scrollbar { display: none; }
+.dial-strip::before, .dial-strip::after { content: ''; flex: 0 0 calc(50% - var(--item) / 2); }
+.dial-item { flex: 0 0 var(--item); transform: translateX(calc(var(--n) * var(--spread) * (1 - var(--t)))); scroll-snap-align: center; display: flex; justify-content: center; align-items: flex-end; padding-bottom: 16px; }
+/* The enlarged label: a key-shaped balloon growing out of the active one. */
+.dial-key {
+  position: absolute; left: 50%; bottom: 14px; width: 96px; height: 108px; margin-left: -48px; pointer-events: none;
+  color: var(--paper); opacity: 0; transform: scale(.5, .3); transform-origin: 50% 100%;
+  transition: opacity .14s .04s, transform .2s var(--ease);
+}
+.dial.open.held .dial-key { opacity: 1; transform: none; transition: opacity .06s, transform .22s var(--spring); }
+.dial.held .tag.on { background: transparent; color: transparent; transition: none; } /* the key stands in for it */
+.dial-key svg { display: block; width: 100%; height: 100%; fill: var(--ink); }
+.dial-key .mono { position: absolute; left: 0; right: 0; top: 0; height: 58px; line-height: 58px; text-align: center; font-size: 26px; letter-spacing: .04em; }
+
+/* Carried-over tasks: one thick stroke, behind the cards. Each past sprint paints its
+   stretch and runs on under the next one (same opaque color, so no seams show). */
+.trail {
+  position: absolute; left: 0; top: 50%; height: 10px; margin-top: -5px;
+  width: calc(100% + 30px); /* the gap, plus well under the next card's rounded corner */
+  background: var(--trail); pointer-events: none;
+}
+.trail.first { background: linear-gradient(to right, transparent, var(--trail) calc(100% - 30px)); }
+.trail.to-open { --trail: var(--card-open); } /* exactly the open circle's gray */
+.trail.to-done { --trail: var(--leaf); }
+.trail.to-abandoned { --trail: var(--red); }
 
 /* Countdown to the next sprint: a ghost bar after the current one. */
 .next { flex: none; scroll-snap-align: none; }
 .next-body {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
-  background: transparent;
+  background: transparent; padding-right: 28px; text-align: center;
 }
-.next-body { gap: 0; padding-right: 28px; font-family: var(--hand); text-align: center; line-height: 1.05; }
-.next-word { font-size: 22px; color: var(--ash); }
-.next-num { font-size: 44px; line-height: 1; }
+.next-days { font-size: 15px; font-weight: 600; line-height: 1; white-space: nowrap; }
 
-.rows { position: relative; height: 100%; display: flex; flex-direction: column; transition: padding .55s var(--ease); }
+.rows { position: relative; height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 6px; transition: padding .55s var(--ease); }
 /* A task card: full width of the bar, rows share the height. */
 .card {
-  /* Each state sets --bg; unfocused sprints show it at --k strength (the accent). */
-  --bg: var(--card); --k: 62%;
+  /* Each state sets --bg. */
+  --bg: var(--card); --k: 100%;
   position: relative; flex: none; display: flex; align-items: center; width: 100%; min-width: 0;
-  background: transparent; color: var(--ink); overflow: hidden;
-  transition: transform .25s var(--spring), padding .55s var(--ease);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg) var(--k), var(--page)); color: var(--ink); overflow: hidden;
+  transition: background .4s var(--ease), transform .25s var(--spring), scale .5s var(--ease), padding .55s var(--ease);
   animation: cardIn .45s var(--ease) backwards;
 }
-.bar.focus .card { --k: 100%; }
-.bar.expanded .card { padding: 0 4px; }
-.card.missed { --bg: var(--card-carry); color: var(--ash); }
-.card.done { --bg: var(--marker-done); }
-.card.done .card-icon { color: var(--marker-done); }
-.card.abandoned { --bg: var(--marker-red); }
-.card.abandoned .card-icon { color: var(--marker-red); }
+/* Wideview: the focused sprint stands out by size, never by color. The strokes keep
+   their full span; `scale` runs on the compositor and stacks with the tap effect. */
+.bar.dim:not(.expanded) .card:not(.missed) { scale: .85; }
+/* Its neighbours sit in between, so the emphasis moves like a wave. */
+.bar.focus + .bar.dim:not(.expanded) .card:not(.missed),
+.bar.dim:not(.expanded):has(+ .bar.focus) .card:not(.missed) { scale: .925; }
+.bar.expanded .card { padding: 0 10px; }
+.card.missed { background: none; overflow: visible; animation: none; }
+.card.done { --bg: var(--leaf); --ink: #0A0A0A; color: var(--ink); }
+.card.abandoned { --bg: var(--red); --mark-tone: var(--on-red-mark); --ink: var(--on-red); color: var(--ink); }
 .card.empty { --bg: var(--hush); }
 .card.hidden { visibility: hidden; animation: none; }
-.card.addable { background: transparent; color: var(--glyph); text-align: left; }
-.bar.dim .card.addable { opacity: .6; }
+.card.addable { background: transparent; box-shadow: inset 0 0 0 2px var(--ring); color: var(--glyph); text-align: left; }
 .card.addable .title { color: var(--ash); }
 .card.hold, .card.addable { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
 .card.hold:active, .card.addable:active { transform: scale(.96); }
@@ -454,49 +473,79 @@ h1, h2, p { font-weight: inherit; }
 .card-icon .ico { width: 22px; height: 22px; }
 .card .emoji { position: relative; font-size: 26px; line-height: 1; animation: emojiIn .4s var(--spring) backwards; }
 .card.abandoned .emoji { filter: grayscale(1); opacity: .75; }
-.card .glyph { position: relative; width: 40px; height: 40px; animation: emojiIn .4s var(--spring) backwards; }
-
-/* Carried-over tasks: a pencil line runs through the sprints to an arrowhead. See draw.js. */
-.card { --pl: 0px; }
-.bar.expanded .card { --pl: 4px; }
-.line, .tail { position: absolute; overflow: visible; pointer-events: none; }
-.line path, .tail path { fill: none; stroke: var(--ink); stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; }
-.tail { left: 0; top: 50%; width: 100%; height: 12px; margin-top: -6px; transition: left .55s var(--ease), width .55s var(--ease); }
-.tail.first { left: calc(var(--pl) + 14px); width: calc(100% - var(--pl) - 14px); }
-.tail.head { width: calc(100% - 12px); }
-.tail.first.head { width: calc(100% - var(--pl) - 26px); }
-.card.missed { overflow: visible; }
-
+/* Done / given up (sprintview only): a big mark on the right, bleeding past the card's edge. */
+.card-mark {
+  position: absolute; right: -22px; top: 50%; width: 104px; height: 104px; margin-top: -52px;
+  display: grid; place-items: center; pointer-events: none;
+  color: color-mix(in srgb, color-mix(in srgb, var(--mark-tone, #000) 16%, var(--bg)) var(--k), var(--page));
+  opacity: 0; transform: scale(.6) rotate(-12deg);
+  transition: opacity .2s, transform .3s var(--ease);
+}
+.card-mark .ico { width: 104px; height: 104px; }
+.bar.expanded .card-mark { opacity: 1; transform: none; transition: opacity .35s .15s, transform .55s .15s var(--spring); }
 .card-icon { position: relative; }
 @keyframes cardIn { from { opacity: 0; transform: scale(.92); } }
 
 /* ---------- Card microanimations: check, give up, undo ---------- */
 /*
- * Check / give up: the drawing redraws itself in green (or red) over the old
- * ink, stroke by stroke, while the card gives a small bump. The title takes
- * the color after it; giving up also strikes it through with a pencil line.
+ * Check / give up: the big icon springs in over the emoji, holds a beat, then
+ * blows up past the card's edges and fades. The card takes its new color while
+ * the icon covers it, so the change reads as the icon flooding the card.
  */
-.card.fx-done, .card.fx-gaveup { animation: fxBump .9s var(--ease); }
+.card { --ex: calc(var(--size, 64px) / 2); } /* emoji center */
+.bar.expanded .card { --ex: calc(var(--size, 64px) / 2 + 10px); }
+.card.fx-done, .card.fx-gaveup {
+  transition: background 0s .9s, transform .25s var(--spring), scale .5s var(--ease), padding .55s var(--ease);
+  animation: fxBump 1.05s var(--ease);
+}
+/* The new color floods out of the icon as it grows. */
+.card.fx-done::before, .card.fx-gaveup::before {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: color-mix(in srgb, var(--bg) var(--k), var(--page));
+  animation: fxFlood 1.05s both;
+}
+@keyframes fxFlood {
+  0%, 42% { clip-path: circle(0 at var(--ex) 50%); animation-timing-function: cubic-bezier(.6, 0, .4, 1); }
+  84%, 100% { clip-path: circle(150% at var(--ex) 50%); }
+}
 @keyframes fxBump {
   0%, 100% { transform: none; }
-  18% { transform: scale(.97); }
-  45% { transform: scale(1.015); }
+  22% { transform: scale(.95); }
+  48% { transform: scale(1.03); }
+  70% { transform: scale(.99); }
 }
-.glyph .g-old { display: none; }
-.card.fx-done .g-old, .card.fx-gaveup .g-old { display: inline; stroke: var(--ink); animation: gOld .9s both; }
-@keyframes gOld { 0%, 55% { opacity: 1; } 100% { opacity: 0; } }
-/* pathLength needs a scaling stroke: 5 units = 2px at the card's 40px drawing size. */
-.card.fx-done .g-ink, .card.fx-gaveup .g-ink { vector-effect: none; stroke-width: 5; stroke-dasharray: 1 1; animation: gDraw .75s .08s cubic-bezier(.45, 0, .3, 1) backwards; }
-@keyframes gDraw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-.card.fx-done .title, .card.fx-gaveup .title { transition: color .35s .5s; }
-.card.fx-gaveup .title .tt { animation: strike .4s .6s cubic-bezier(.45, 0, .3, 1) backwards; }
-@keyframes strike { from { background-size: 0 1.5px; } }
+.card-burst {
+  position: absolute; left: var(--ex); top: 50%; width: 60px; height: 60px; margin: -30px 0 0 -30px;
+  display: grid; place-items: center; pointer-events: none;
+  color: color-mix(in srgb, #000 10%, var(--bg));
+  animation: fxBurst 1.05s both;
+}
+.card-burst .ico { width: 60px; height: 60px; }
+.card.fx-gaveup .card-burst { color: color-mix(in srgb, var(--mark-tone, #000) 10%, var(--bg)); }
+@keyframes fxBurst {
+  0% { transform: scale(0) rotate(-35deg); opacity: 1; animation-timing-function: cubic-bezier(.3, 1.6, .6, 1); }
+  30% { transform: scale(1) rotate(0deg); animation-timing-function: ease-in-out; }
+  42% { transform: scale(.9); animation-timing-function: cubic-bezier(.6, 0, .4, 1); }
+  78% { transform: scale(2.6); opacity: 1; animation-timing-function: ease-out; }
+  100% { transform: scale(3.2); opacity: 0; }
+}
+/* The emoji ducks out while the icon plays and pops back on the new color. */
+.card.fx-done .emoji, .card.fx-gaveup .emoji { animation: fxEmoji 1.05s both; }
+@keyframes fxEmoji {
+  0% { transform: none; opacity: 1; }
+  14% { transform: scale(0); opacity: 0; }
+  72% { transform: scale(0); opacity: 0; animation-timing-function: cubic-bezier(.3, 1.6, .6, 1); }
+  100% { transform: none; opacity: 1; }
+}
+/* Sprintview: the skull on the right lands after the flood. */
+.card.fx-gaveup .card-mark { animation: fxSkull .6s .72s var(--spring) backwards; }
+@keyframes fxSkull { from { opacity: 0; transform: translateY(-46px) rotate(-22deg) scale(.8); } }
 
 /* After an effect: stay put (no entrance replay). */
-.card.fx-rest, .card.fx-rest .emoji, .card.fx-rest .glyph, .card.fx-rest .g-ink, .card.fx-rest .tt { animation: none; }
+.card.fx-rest, .card.fx-rest .emoji { animation: none; }
 
 /* Undo: a small rewind wobble. */
-.card.fx-undo .emoji, .card.fx-undo .glyph { animation: fxBack .5s var(--spring); }
+.card.fx-undo .emoji { animation: fxBack .5s var(--spring); }
 @keyframes fxBack { 0% { transform: scale(.82) rotate(10deg); } 100% { transform: none; } }
 .card .detail { position: relative; padding-right: 6px; } /* text sits above the big mark */
 .card .acts, .card .act.pop-in { margin: 0; }
@@ -507,14 +556,10 @@ h1, h2, p { font-weight: inherit; }
   transition: opacity .15s, transform .15s;
 }
 .bar.expanded .detail { opacity: 1; transform: none; pointer-events: auto; transition: opacity .35s .15s, transform .45s .15s var(--ease); }
-.title { flex: 1; min-width: 0; font-family: var(--hand); font-size: 21px; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
+.title { flex: 1; min-width: 0; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.title.open { font-weight: 500; }
 .title.missed { color: var(--ash); }
-.title.done { color: var(--marker-done); }
-.title.abandoned { color: var(--marker-red); }
-/* Strike-through as a pencil line (it can be drawn in, see the give-up animation). */
-.title .tt { background: linear-gradient(currentColor, currentColor) no-repeat 0 60% / 0 1.5px; }
-.title.abandoned .tt { background-size: 100% 1.5px; }
+.title.abandoned { color: color-mix(in srgb, var(--on-red) 62%, transparent); text-decoration: line-through; }
 .title.empty { color: var(--glyph); }
 .acts { flex: none; display: flex; gap: 2px; margin: -6px -6px -6px 0; }
 .act { flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: var(--ink); transition: background .2s, transform .2s var(--spring); }
@@ -539,9 +584,6 @@ h1, h2, p { font-weight: inherit; }
 .pop-layer.closing .pop { opacity: 0; transform: scale(.94); transition: opacity .14s, transform .16s var(--ease); }
 .pop-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px 12px; border-bottom: 1px solid rgba(255, 255, 255, .14); margin-bottom: 4px; }
 .pop-emoji { font-size: 20px; line-height: 1; }
-.pop-glyph { display: grid; place-items: center; }
-.pop-glyph .glyph { width: 26px; height: 26px; }
-.pop-glyph .emoji { font-size: 20px; line-height: 1; }
 .pop-title { flex: 1; min-width: 0; font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pop-item {
   display: flex; align-items: center; gap: 12px; width: 100%; height: 46px; padding: 0 12px;
@@ -601,7 +643,7 @@ h1, h2, p { font-weight: inherit; }
 .emoji-pick:active .circle { transform: scale(.92); }
 .emoji-pick .hint { position: absolute; right: -2px; bottom: -2px; width: 20px; height: 20px; border-radius: 50%; background: var(--ink); color: var(--paper); display: grid; place-items: center; box-shadow: 0 0 0 2px var(--paper); }
 .emoji-pick .hint .ico { width: 10px; height: 10px; stroke-width: 2; }
-.title-input { flex: 1; min-width: 0; font-family: var(--hand); font-size: 30px; font-weight: 400; letter-spacing: 0; caret-color: var(--ink); }
+.title-input { flex: 1; min-width: 0; font-size: 24px; font-weight: 500; letter-spacing: -.01em; caret-color: var(--ink); }
 .title-input::placeholder { color: var(--ash); }
 
 .chips { display: flex; gap: 10px; margin-top: 10px; }
@@ -697,21 +739,8 @@ h1, h2, p { font-weight: inherit; }
 .longest { margin-top: 10px; }
 .longest .t { flex: 1; min-width: 0; font-size: 17px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* ---------- Task drawings ---------- */
-.glyph { display: block; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
-/* Same weight as the carry arrow (2px), whatever size the drawing shows at. */
-.glyph path { stroke-width: 2px; vector-effect: non-scaling-stroke; }
-.circle .glyph { width: calc(var(--s) * .62); height: calc(var(--s) * .62); }
-
-.stack > .title-input { width: 100%; text-align: center; }
+/* ---------- Task sheet: everything centered ---------- */
+.stack > .emoji-pick { align-self: center; }
+.stack > .title-input { flex: none; width: 100%; text-align: center; }
+.stack > .chips { justify-content: center; margin-top: 0; }
 .foot.center { justify-content: center; }
-.drawpad { display: flex; flex-direction: column; align-items: center; gap: 10px; }
-.pad-box { position: relative; width: min(220px, 58vw); aspect-ratio: 1; }
-.pad { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; background: transparent; border-radius: 24px; }
-.pad-ink { fill: none; stroke: var(--ink); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
-.pad-hint { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; font-family: var(--hand); font-size: 24px; color: var(--ash); }
-.pad-tools { display: flex; justify-content: center; gap: 12px; }
-
-/* Hand-drawn system icons (the skull): same line weight as the other icons (~1.4px). */
-.ico-hand { fill: none; overflow: visible; }
-.ico-hand path { stroke: currentColor; stroke-width: 1.4px; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; }
