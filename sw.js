@@ -1,9 +1,10 @@
 // Offline support. Network first, so a new version shows up as soon as the
 // phone is online; the cache answers when it isn't.
-const CACHE = 'sprinter-v114';
+const CACHE = 'sprinter-v122';
 const ASSETS = [
-  './', './index.html', './styles.css', './app.js', './store.js', './emoji.js', './emoji-data.js', './icons.js', './logo.svg',
+  './', './index.html', './styles.css', './app.js', './store.js', './emoji.js', './emoji-data.js', './icons.js', './sound.js', './logo.svg',
   './vendor/preact-htm.js', './manifest.webmanifest',
+  './vendor/cuelume/audio/engine.js', './vendor/cuelume/audio/output.js', './vendor/cuelume/audio/render.js', './vendor/cuelume/sounds/bubble.js', './vendor/cuelume/sounds/context.js', './vendor/cuelume/sounds/layers.js', './vendor/cuelume/sounds/mech.js', './vendor/cuelume/sounds/press.js', './vendor/cuelume/sounds/recipes.js', './vendor/cuelume/sounds/themes.js',
   './fonts/InstrumentSans.ttf', './fonts/SometypeMono.ttf',
   './icons/icon.svg', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png',
 ];

@@ -2,6 +2,7 @@ import { html, render, useState, useEffect, useLayoutEffect, useRef, useReducer 
 import * as S from './store.js';
 import { suggest, normalize } from './emoji.js';
 import { PHOSPHOR } from './icons.js';
+import { sound, soundOn, setSound } from './sound.js';
 
 // ================= Platform helpers =================
 
@@ -49,6 +50,20 @@ const haptic = (() => {
     } catch { /* haptics are a nice-to-have */ }
   };
 })();
+
+/**
+ * One interaction, felt and heard. Three sounds in all: 'pop' for any tap, 'view' for
+ * opening or closing a sprint, 'done' for checking a task off. Dismissing things is
+ * silent, and so is everything inside Options (haptics only).
+ */
+const feel = (name = 'pop') => { haptic(); sound(name); };
+
+/** Passing a sprint by hand ticks. A tap that travels far sounds once, not once per sprint. */
+let hushUntil = 0;
+const hush = () => { hushUntil = performance.now() + 1200; };
+document.addEventListener('touchstart', () => { hushUntil = 0; }, { passive: true });
+const tick = () => { if (performance.now() > hushUntil) feel(); };
+const feelDone = (task) => feel(task.done === null ? 'done' : 'pop');
 
 /** iOS only raises the keyboard for focus() during a tap: borrow the tap. */
 const primeKeyboard = () => document.getElementById('kb-proxy')?.focus({ preventScroll: true });
@@ -240,7 +255,7 @@ function AddTaskSheet({ heading = '', initial = null, onCommit, onClose }) {
   useEffect(() => { if (!confirming && !editing) input.current?.focus({ preventScroll: true }); }, [confirming]);
 
   const choose = (e) => { setPicked(e); setPicking(false); input.current?.focus({ preventScroll: true }); };
-  const commit = () => { haptic(); onCommit(emoji, trimmed); onClose(); };
+  const commit = () => { feel(); onCommit(emoji, trimmed); onClose(); };
   const next = () => {
     if (!trimmed) return;
     input.current?.blur();
@@ -315,8 +330,9 @@ function ActionPopup({ pop, onClose, onEdit }) {
     setPos({ top, left, origin: `${ox}px ${oy}px` });
   }, [confirm]);
 
-  const act = (fn) => () => { haptic(); fn(); onClose(); };
-  const editItem = html`<button class="pop-item" role="menuitem" onClick=${() => { haptic(); onClose(); onEdit(task); }}><${Ico} n="pencil" /><span>Edit</span></button>`;
+  const act = (fn, react = feel) => () => { react(); fn(); onClose(); };
+  const toggle = act(() => S.toggleDone(task.id), () => feelDone(task));
+  const editItem = html`<button class="pop-item" role="menuitem" onClick=${() => { feel(); onClose(); onEdit(task); }}><${Ico} n="pencil" /><span>Edit</span></button>`;
   const done = task.done !== null;
 
   return html`<div class=${`pop-layer ${closing ? 'closing' : ''}`}>
@@ -331,7 +347,7 @@ function ActionPopup({ pop, onClose, onEdit }) {
         ? html`<div class="pop-confirm swap" key="confirm">
             <p>Give up for good? It stays with a skull and its slot frees up next sprint.</p>
             <div class="pop-btns">
-              <button class="pop-pill ghost" onClick=${() => { haptic(); if (pop.confirm) onClose(); else setConfirm(false); }}>Keep</button>
+              <button class="pop-pill ghost" onClick=${() => { feel(); if (pop.confirm) onClose(); else setConfirm(false); }}>Keep</button>
               <button class="pop-pill" onClick=${act(() => S.giveUp(task.id))}>Give up</button>
             </div>
           </div>`
@@ -339,12 +355,12 @@ function ActionPopup({ pop, onClose, onEdit }) {
           ? html`<div class="swap" key="edit">${editItem}</div>`
         : done
           ? html`<div class="swap" key="done">
-              <button class="pop-item" role="menuitem" onClick=${act(() => S.toggleDone(task.id))}><${Ico} n="undo" /><span>Undo done</span></button>
+              <button class="pop-item" role="menuitem" onClick=${toggle}><${Ico} n="undo" /><span>Undo done</span></button>
               ${editItem}
             </div>`
           : html`<div class="swap" key="open">
-              <button class="pop-item" role="menuitem" onClick=${act(() => S.toggleDone(task.id))}><${Ico} n="checkCircle" /><span>Mark as done</span></button>
-              <button class="pop-item" role="menuitem" onClick=${() => { haptic(); setConfirm(true); }}><${Ico} n="skullLine" /><span>Give up</span></button>
+              <button class="pop-item" role="menuitem" onClick=${toggle}><${Ico} n="checkCircle" /><span>Mark as done</span></button>
+              <button class="pop-item" role="menuitem" onClick=${() => { feel(); setConfirm(true); }}><${Ico} n="skullLine" /><span>Give up</span></button>
               ${editItem}
             </div>`}
     </div>
@@ -389,6 +405,8 @@ function OptionsSheet({ dev, onClose }) {
   }
 
   const pickTheme = (t) => { haptic(); setThemeState(t); S.setTheme(t); };
+  const [audible, setAudible] = useState(soundOn());
+  const pickSound = (v) => { setSound(v); setAudible(v); feel(); /* the menu's one sound: a sample */ };
   const back = (msg = '') => { setView('list'); setNote(msg); };
 
   const opt = (icon, t, fn, meta) => html`<button class="opt" onClick=${fn}>
@@ -422,6 +440,14 @@ function OptionsSheet({ dev, onClose }) {
         <div class="seg" role="radiogroup" aria-label="Appearance">
           ${['auto', 'light', 'dark'].map((t) => html`<button role="radio" aria-checked=${theme === t}
             class=${`seg-item mono s9 ${theme === t ? 'on' : ''}`} onClick=${() => pickTheme(t)}>${t}</button>`)}
+        </div>
+      </div>
+      <div class="opt static">
+        <${Ico} n="speaker" />
+        <span class="t">Sounds</span>
+        <div class="seg" role="radiogroup" aria-label="Sounds">
+          ${[[true, 'on'], [false, 'off']].map(([v, l]) => html`<button role="radio" aria-checked=${audible === v}
+            class=${`seg-item mono s9 ${audible === v ? 'on' : ''}`} onClick=${() => pickSound(v)}>${l}</button>`)}
         </div>
       </div>
       ${opt('export', 'Export backup', exportBackup, last ? S.ago(last) : 'Never')}
@@ -756,6 +782,8 @@ function LabelDial({ s, count, cur, focus, open, pitch, follow, onMove, onEnd })
     drag.current = null;
     if (moved) return;
     const r = el.current.getBoundingClientRect();
+    feel();
+    hush();
     lead(false);
     glide(Math.round((el.current.scrollLeft + e.clientX - r.left - r.width / 2) / DIAL_ITEM));
   };
@@ -859,7 +887,7 @@ function Timeline({ s }) {
         // Every bar is the same width here, so the middle one is plain arithmetic (no layout reads).
         const step = m.collapsedW + m.gap;
         const i = Math.max(0, Math.min(count - 1, Math.round((el.scrollLeft + el.clientWidth / 2 - side - m.collapsedW / 2) / step)));
-        if (i !== focusRef.current) { haptic(); setFocused(i); }
+        if (i !== focusRef.current) { tick(); setFocused(i); }
       });
     }
     if (animating.current || dialing.current || modeRef.current === 'wide') return;
@@ -867,7 +895,7 @@ function Timeline({ s }) {
     settleTimer.current = setTimeout(() => {
       if (animating.current || dialing.current) return;
       const i = middleIndex();
-      if (i !== focusRef.current) { haptic(); keepCentered(i, () => setFocused(i)); }
+      if (i !== focusRef.current) { tick(); keepCentered(i, () => setFocused(i)); }
     }, 90);
   }
 
@@ -895,7 +923,7 @@ function Timeline({ s }) {
     if (!dialing.current) { dialing.current = true; clearTimeout(settleTimer.current); el.classList.add('no-snap'); }
     el.scrollLeft = openBase + pos * openStep;
     const i = Math.max(0, Math.min(count - 1, Math.round(pos)));
-    if (i !== focusRef.current) { haptic(); setFocused(i); }
+    if (i !== focusRef.current) { tick(); setFocused(i); }
   };
   const dialEnd = () => {
     if (!dialing.current) return;
@@ -907,15 +935,15 @@ function Timeline({ s }) {
 
   const switchMode = (next, i) => keepCentered(i, () => { setFocused(i); setMode(next); });
 
-  const openSprint = (i) => { haptic(); switchMode('sprint', i); };
-  const closeSprint = () => { haptic(); switchMode('wide', focusRef.current); };
+  const openSprint = (i) => { feel('view'); hush(); switchMode('sprint', i); };
+  const closeSprint = () => { feel('view'); hush(); switchMode('wide', focusRef.current); };
   // A sprint that isn't centered first glides to the middle (and gets the
   // emphasis); tapping the centered one opens it.
   const tapBar = (i) => {
-    if (i !== focusRef.current) { haptic(); goTo(i); }
+    if (i !== focusRef.current) { feel(); hush(); goTo(i); }
     else if (!sprint) openSprint(i);
   };
-  const backToNow = () => { haptic(); goTo(cur); };
+  const backToNow = () => { feel(); hush(); goTo(cur); };
 
   // A new sprint began (or was simulated): glide to it.
   useEffect(() => {
@@ -926,14 +954,14 @@ function Timeline({ s }) {
 
   const open = (o) => setSheet({ ...o, key: Date.now() });
   const close = () => setSheet(null);
-  const addTask = () => { haptic(); primeKeyboard(); open({ type: 'add' }); };
-  const toggleDone = (task) => { haptic(); S.toggleDone(task.id); };
-  const menu = (task, el, confirm = false, editOnly = false) => { haptic(); setPop({ task, confirm, editOnly, rect: el.getBoundingClientRect(), key: Date.now() }); };
+  const addTask = () => { feel(); primeKeyboard(); open({ type: 'add' }); };
+  const toggleDone = (task) => { feelDone(task); S.toggleDone(task.id); };
+  const menu = (task, el, confirm = false, editOnly = false) => { feel(); setPop({ task, confirm, editOnly, rect: el.getBoundingClientRect(), key: Date.now() }); };
   const closePop = () => {
     setPop((p) => (p && !p.closing ? { ...p, closing: true } : p));
     setTimeout(() => setPop((p) => (p?.closing ? null : p)), 160);
   };
-  const longPress = useLongPress(() => { haptic(); setDev(true); open({ type: 'options' }); });
+  const longPress = useLongPress(() => { feel(); setDev(true); open({ type: 'options' }); });
 
   const f = Math.min(focus, cur);
   const fRange = S.interval(f, s);
@@ -949,7 +977,7 @@ function Timeline({ s }) {
           <h1 class="brand" ...${longPress}><span class="logo" role="img" aria-label="Sprinter" />${S.isDemo && html`<span class="demo-tag mono s9">Demo</span>`}</h1>
           <div class="head-right">
             ${!sprint && nowBtn}
-            <button class="icon-btn" aria-label="Options" onClick=${() => { haptic(); open({ type: 'options' }); }}><${Ico} n="options" /></button>
+            <button class="icon-btn" aria-label="Options" onClick=${() => { feel(); open({ type: 'options' }); }}><${Ico} n="options" /></button>
           </div>
         </div>
       </div>
@@ -1064,9 +1092,9 @@ function Onboarding() {
   const [drafts, setDrafts] = useState([]);
   const [adding, setAdding] = useState(null);
 
-  const go = (n) => { haptic(); setStep(n); };
+  const go = (n) => { feel(); setStep(n); };
   const openAdd = () => {
-    haptic();
+    feel();
     primeKeyboard();
     setAdding({ key: Date.now(), heading: `Task ${drafts.length + 1} of ${count}` });
   };
@@ -1079,7 +1107,7 @@ function Onboarding() {
 
   const option = (value, name, caption, i) => html`
     <button key=${value} class=${`option reveal ${cadence === value ? 'on' : ''}`} style=${`--i:${i}`}
-      onClick=${() => { haptic(); setCadence(value); }}>
+      onClick=${() => { feel(); setCadence(value); }}>
       <span><span class="name">${name}</span><span class="mono s10">${caption}</span></span>
       <span class="tick">${cadence === value && html`<${Ico} n="check" />`}</span>
     </button>`;
@@ -1093,14 +1121,14 @@ function Onboarding() {
     <div class="spacer" />
     <button class="pill block reveal" style="--i:3" onClick=${() => go(2)}>Continue</button>`;
 
-  const change = (delta) => { haptic(); setCount((c) => c + delta); };
+  const change = (delta) => { feel(); setCount((c) => c + delta); };
   const countStep = () => {
     const lo = Math.max(2, drafts.length);
     return html`
     <div class="count">
       <div class="count-picker reveal">
         <button class="round" aria-label="More" disabled=${count >= 12} onClick=${() => change(1)}><${Ico} n="plus" /></button>
-        <${NumberWheel} value=${count} min=${lo} max=${12} onChange=${(v) => { haptic(); setCount(v); }} />
+        <${NumberWheel} value=${count} min=${lo} max=${12} onChange=${(v) => { feel(); setCount(v); }} />
         <button class="round" aria-label="Fewer" disabled=${count <= lo} onClick=${() => change(-1)}><${Ico} n="minus" /></button>
       </div>
       <div class="count-main">
@@ -1137,7 +1165,7 @@ function Onboarding() {
       </div>
       <div class="start reveal" style="--i:3">
         <button class="pill block" disabled=${!drafts.length}
-          onClick=${() => { haptic(); S.completeOnboarding(cadence, count, drafts); }}>Start sprint</button>
+          onClick=${() => { feel('done'); S.completeOnboarding(cadence, count, drafts); }}>Start sprint</button>
       </div>`;
   };
 
